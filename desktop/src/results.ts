@@ -2,12 +2,23 @@ import type { Grade, Run, Task } from './types.js'
 import { duration, esc, rate, size, time, writing } from './format.js'
 import { isChat, question, testName, tests, sampleWarning } from './prediction.js'
 import { icon } from './icons.js'
+import { logo } from './logos.js'
+import { speedStrip } from './strip.js'
 
 export const grades: Record<Grade, string> = {
   cooking: 'Cooking',
   simmering: 'Simmering',
   cooked: 'Cooked',
   ungraded: 'No verdict',
+}
+
+/** The names are a joke. This says what they mean. */
+function plainly(r: Run): string {
+  const v = r.verdict
+  if (v?.grade === 'cooking') return 'Works well'
+  if (v?.grade === 'simmering') return 'Right, but slow'
+  if (v?.grade === 'cooked') return v.reason === 'failed' ? 'Got answers wrong' : 'Too slow'
+  return ''
 }
 
 export function tryLabel(task: Exclude<Task,'tools'>): string {
@@ -54,7 +65,7 @@ function explanation(r: Run): string {
   switch (r.verdict?.reason) {
     case 'failed': return summary(r)
     case 'passed': case 'late': case 'firstUnknown': {
-      const start = r.firstMs == null ? 'Time to first token wasn’t recorded.' : `The first token arrived in ${duration(r.firstMs)}.`
+      const start = r.firstMs == null ? 'When the reply started wasn’t recorded.' : `The reply started after ${duration(r.firstMs)}.`
       return `All ${r.verdict.expected} checks passed. ${start}`
     }
     case 'slow': return `The answers passed. ${pace}`
@@ -84,7 +95,14 @@ function recordedTime(at: number) {
   return `<time datetime="${stamp}">${stamp.slice(0,-1).replace('T',' ')} UTC</time>`
 }
 
-export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): string {
+/** One cell for every question the test planned to ask. */
+export function answerCells(r: Run) {
+  const asked = r.verdict?.reason === 'incomplete' ? 0 : r.verdict?.expected ?? 0
+  if (!asked) return ''
+  return `<span class="answer-cells" aria-hidden="true">${Array.from({length:asked},(_,i) => `<i ${r.checks[i]?.passed ? 'data-on' : ''}></i>`).join('')}</span>`
+}
+
+export function result(r: Run, previousFailure?: Run, localCopyBytes = 0, history: Run[] = []): string {
   const verdict = r.verdict
   const passed = verdict?.grade === 'cooking' || verdict?.grade === 'simmering'
   const task = r.checkLevel && !isChat(r.checkLevel) ? r.checkLevel : undefined
@@ -106,11 +124,11 @@ export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): strin
   const label = r.checkLevel ? testName(r.checkLevel) : 'Writing speed'
   const reply = rate(r.decode) + ' tokens/s'
   return `<section class="result">
-    <button class="link" data-action="home">${icon('back')}Home</button>
     <div class="result-body">
-      <div>
-        <p class="kicker">${esc(r.title)} · ${esc(r.quant)} · ${label}</p>
-        <h1>${title}</h1>
+      <div class="panel verdict">
+        <div class="verdict-head">${logo(r.title,'l')}<div><p class="kicker">${esc(r.title)} · ${esc(r.quant)} · ${label}</p>
+        <h1>${title}</h1>${r.verdict && title === grades[r.verdict.grade] && plainly(r) ? `<p class="plainly">${plainly(r)}</p>` : ''}</div>
+          ${answerCells(r)}</div>
         <p class="reason">${chatMiss && task
           ? `${esc(explanation(r))} The ${chatMiss} chat test failed.`
           : missedLevel
@@ -123,31 +141,32 @@ export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): strin
         ${tools ? '<p class="note">No tools ran. The built-in chat only returns text.</p>' : ''}
         <p class="note">${clockConflict
           ? `<span class="test-times"><span>Pass</span>${recordedTime(r.at)}<span>Fail</span>${recordedTime(previousFailure.at)}</span>`
-          : `Measured ${time(r.at)}. `}The model is unloaded.</p>
+          : `Measured ${time(r.at)}. `}The model has stopped.</p>
         ${localCopyBytes && !tools ? `<p class="note">Opening chat uses a new ${size(localCopyBytes)} temporary local copy.</p>` : ''}
         <div class="actions">
           ${negative ? '<button class="primary" data-action="reset">Check alternatives</button>' : ''}
-          ${retest ? `<button class="primary" data-action="retest" data-value="${retest}">Review ${tests[retest].title} retest</button>` : ''}
+          ${retest ? `<button class="primary" data-action="retest" data-value="${retest}">Set up the ${tests[retest].title} test again</button>` : ''}
           ${tools
-            ? (passed && !retest ? '<button class="primary" data-action="harnesses">Browse harnesses</button>' : '')
+            ? (passed && !retest ? '<button class="primary" data-action="harnesses">Browse coding tools</button>' : '')
             : `<button class="${negative || retest ? 'link' : 'primary'}" data-action="chat">${chatLabel}</button>`}
           <button class="link" data-action="record">Test details ${icon('next')}</button>
         </div>
       </div>
-      <div>
+      <div class="panel reading">
         <div class="pace">
-          <div><span>First token</span><strong>${duration(r.firstMs)}</strong></div>
+          <div><span>Reply starts after</span><strong>${duration(r.firstMs)}</strong></div>
           <div><span>Writing</span><strong>${reply}</strong></div>
         </div>
         ${sampleWarning(r) || speedOnly || ['slow','verySlow'].includes(verdict?.reason ?? '') ? '' :
-          `<p class="note">About ${writing(r)} to write 500 tokens after startup.</p>`}
+          `<p class="note">A long answer (500 tokens) takes about ${writing(r)} to write.</p>`}
+        ${speedStrip(r,history)}
         <div class="app-space">
           ${r.hasTrace ? `<button class="link" data-action="replay">${icon('play')}Replay writing test</button>` : ''}
-          ${r.checkLevel && r.environment ? `<button class="link" data-action="conditions" data-id="${esc(r.id)}" aria-haspopup="dialog">Compare open apps ${icon('next')}</button>` : ''}
+          ${r.checkLevel && r.environment ? `<button class="link" data-action="conditions" data-id="${esc(r.id)}" aria-haspopup="dialog">How open apps affect speed ${icon('next')}</button>` : ''}
         </div>
-        ${r.checks.length ? `<div class="checks-label">
-          <h2>Answer checks</h2><span>${duration(r.checkMs ?? null)}</span></div>${checkList(r)}` : ''}
       </div>
+        ${r.checks.length ? `<div class="panel answers"><div class="checks-label">
+          <h2>Answer checks</h2><span>${duration(r.checkMs ?? null)}</span></div>${checkList(r)}</div>` : ''}
     </div>
   </section>`
 }

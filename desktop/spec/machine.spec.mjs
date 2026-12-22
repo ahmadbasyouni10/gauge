@@ -23,6 +23,9 @@ const capture = () => {
   return h
 }
 
+// The title bar stays over the page, so a control under it is out of view.
+const underBar = page => page.locator('#bar').evaluate(el=>el.getBoundingClientRect().bottom)
+
 // The native range can report a plain number even with aria-valuetext set.
 async function sliderDescription(page) {
   const session = await page.context().newCDPSession(page)
@@ -115,7 +118,7 @@ test('a short run or a changed placement cannot become a time estimate', () => {
   const predict = (level='quick')=>estimate({...h.setup,last:sample},level,h.machine)
   assert.equal(sampleWarning(sample),null)
   assert.equal(memoryObservation(sample),null)
-  assert.match(predict().short,/Allow/,'a speed-only trial has no answer checks')
+  assert.match(predict().short,/About \d+ min/,'a speed-only trial has no answer checks')
   // Add a synthetic complete suite to the in-memory copy. The recorded
   // measurement cannot estimate a chat test without a matching level.
   sample.checkLevel = 'quick'
@@ -125,23 +128,23 @@ test('a short run or a changed placement cannot become a time estimate', () => {
   h.setup.checkRunId = sample.id
   const {platform,arch,threads,gpus} = h.machine
   sample.environment = {status:'stable',platform,arch,threads,driver:gpus[0].driver}
-  assert.match(predict().short,/Allow/,'open apps were not checked')
+  assert.match(predict().short,/About \d+ min/,'open apps were not checked')
   h.machine.appsKnown = true
   assert.match(predict().short,/About/)
-  assert.match(predict('deep').short,/Allow/)
+  assert.match(predict('deep').short,/About \d+ min/)
   for (const changed of [{status:'changed'},{driver:'earlier'},{platform:'other'},{threads:threads+1}]) {
     const before = sample.environment
     sample.environment = {...before,...changed}
-    assert.match(predict().short,/Allow/)
+    assert.match(predict().short,/About \d+ min/)
     sample.environment = before
   }
   h.machine.apps.push('video')
-  assert.match(predict().short,/Allow/,'different apps')
+  assert.match(predict().short,/About \d+ min/,'different apps')
   h.machine.apps.pop()
   assert.match(predict().short,/About/)
   sample.output = 2
   assert.match(sampleWarning(sample),/shorter/)
-  assert.match(predict().short,/Allow/)
+  assert.match(predict().short,/About \d+ min/)
   assert.equal(rateAt(h,n),undefined)
   sample.output = 128
   delete sample.reportedLayers
@@ -150,7 +153,7 @@ test('a short run or a changed placement cannot become a time estimate', () => {
   sample.reportedLayers = 8
   assert.match(sampleWarning(sample),/placed 8 layers/)
   assert.equal(rateAt(h,n),undefined)
-  assert.match(predict().short,/Allow/)
+  assert.match(predict().short,/About \d+ min/)
   h.setup.loadingRam = 6*1024**3
   assert.equal(loadWarning(h),null)
   h.machine.ramAvailable = 6*1024**3
@@ -168,12 +171,12 @@ test('reported host change stays separate from the planned working buffers',asyn
   const {page,action,capture:shot,close} = await open(browser,{data:h})
   await action('setup').click()
   const details = page.locator('.sheet-body')
-  assert.match(await details.textContent(),/5\.5\sGiB of system memory/)
+  assert.match(await details.textContent(),/5\.5\sGiB of RAM/)
   await details.getByText('Memory and disk space').evaluate(node=>node.scrollIntoView({block:'start'}))
   await page.locator('#sheet').evaluate(sheet=>sheet.scrollTop-=100)
   await shot('system-load')
   await action('close').click()
-  await page.locator('button[data-action=machine]').click()
+  await page.locator('#side [data-place=machine]').click()
   await page.locator('.method summary').click()
   assert.match(await page.locator('#memory-observed').innerText(),/includes other apps/)
   await page.locator('#layers').press('Home')
@@ -256,7 +259,7 @@ for (const phase of ['open','switch','apply']) {
     const {page,action,capture:shot,close} = await open(browser,{data:capture()})
     t.after(close)
     if (phase!=='open') {
-      await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+      await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
       await page.locator('#layers').waitFor()
     }
     await page.evaluate(()=>{
@@ -273,7 +276,7 @@ for (const phase of ['open','switch','apply']) {
       assert(await page.locator('#apply').isDisabled())
       assert(await page.locator('#layers').isDisabled())
     } else {
-      if(phase==='open') await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+      if(phase==='open') await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
       else {
         await page.locator('#layers').press('End')
         await page.locator('#apply').press('Enter')
@@ -291,7 +294,7 @@ for (const live of [true,false]) test(`a changed file can be checked again from 
   const {page,capture:shot,close} = await open(browser,{data,manualClock:true})
   t.after(close)
   await page.setViewportSize({width:320,height:506})
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const current = page.locator(live ? '[data-mode=live]' : '[data-mode=preview]')
   const target = page.locator(live ? '[data-mode=preview]' : '[data-mode=live]')
   if (live) await current.press('Enter')
@@ -357,7 +360,7 @@ for (const live of [true,false]) test(`a changed file can be checked again from 
 test('a failed preview check survives live samples until a successful retry',async t=>{
   const {page,capture:shot,close} = await open(browser,{data:capture(),manualClock:true})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   await page.locator('[data-mode=live]').press('Enter')
   await page.locator('[data-live=true]').waitFor()
   const pending = await holdNextReply(page,'home')
@@ -415,7 +418,7 @@ test('a failed file change restores the preview and its manual split', async t =
 
 test('the slider maps left to RAM, right to graphics and applying never starts a job', async () => {
   const {page,action,capture:shot,close} = await open(browser,{data:capture()})
-  await page.getByRole('button',{name:'Inspect memory'}).click()
+  await page.getByRole('button',{name:'See if a model fits'}).click()
   assert.ok((await page.locator('#system').boundingBox()).x < (await page.locator('#video').boundingBox()).x)
   const slider = page.locator('#layers')
   await shot('preview')
@@ -426,7 +429,7 @@ test('the slider maps left to RAM, right to graphics and applying never starts a
     // Measure from the first settled frame, then require the rail to stay put.
     await (await slider.elementHandle()).waitForElementState('stable')
     const first = await slider.boundingBox()
-    assert(first.y>=4 && first.y+first.height+4<=height,`Hidden split at ${width} px`)
+    assert(first.y>=await underBar(page)+4 && first.y+first.height+4<=height,`Hidden split at ${width} px`)
     const columns = () => page.locator('.breakdown dt:visible').evaluateAll(items =>
       items.map(e => [e.getBoundingClientRect().left,e.getBoundingClientRect().top+scrollY]))
     const atRight = await columns()
@@ -436,7 +439,7 @@ test('the slider maps left to RAM, right to graphics and applying never starts a
     assert.match(await page.locator('#video .amount').innerText(),/GiB in use/)
     assert.equal(await page.locator('output').textContent(),'Processor only')
     await slider.press('End')
-    assert.match(await page.locator('#video .amount').innerText(),/GiB combined/)
+    assert.match(await page.locator('#video .amount').innerText(),/GiB once loaded/)
     assert.match(await page.locator('output').textContent(),/33 of 33/)
     const next = await slider.boundingBox()
     assert.equal(first.y,next.y)
@@ -460,8 +463,9 @@ test('the slider maps left to RAM, right to graphics and applying never starts a
 test('zooming with the keyboard on the split keeps the placement in reach',async t=>{
   const {page,close,capture:shot} = await open(browser,{data:capture()})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const slider = page.locator('#layers')
+  const roof = await underBar(page)
   await slider.press('ArrowLeft')
   for (const [width,height] of [[610,410],[320,350],[240,270],[800,421],[801,270],[1200,480]]) {
     await page.setViewportSize({width,height})
@@ -474,7 +478,7 @@ test('zooming with the keyboard on the split keeps the placement in reach',async
         const output = document.querySelector('.ends').getBoundingClientRect()
         return {focused:el===document.activeElement,top,bottom,output:output.bottom}
       })
-      assert(state.focused && state.top>=4 && state.bottom+4<=height && state.output<=height,
+      assert(state.focused && state.top>=roof+4 && state.bottom+4<=height && state.output<=height,
         width+' px '+JSON.stringify(state))
     }
     if (width===610 || width===240) await shot('keyboard-split-resized-'+width,{viewport:true})
@@ -486,7 +490,7 @@ test('zooming with the keyboard on the split keeps the placement in reach',async
 test('at 200% zoom each memory reading stays under its own vessel while moving layers',async t=>{
   const {page,close} = await open(browser,{data:capture(),manualClock:true})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const slider = page.locator('#layers')
   // The minimum 480 × 540 window has 240 × 270 CSS pixels at double zoom.
   const readings = page.locator('.breakdown dt:visible, .breakdown dd:visible')
@@ -498,10 +502,11 @@ test('at 200% zoom each memory reading stays under its own vessel while moving l
     const view = await slider.evaluate(el=>{
       const style = getComputedStyle(el)
       const edge = el.getBoundingClientRect().top - parseFloat(style.outlineOffset) - parseFloat(style.outlineWidth)
+      const roof = document.querySelector('#bar').getBoundingClientRect().bottom
       const gap = edge - document.querySelector('.split h2').getBoundingClientRect().bottom
-      const visible = [...document.querySelectorAll('.part figcaption span,.chamber,.ends')].every(item=>{
+      const visible = [...document.querySelectorAll('.part figcaption span,.part .assembly,.ends')].every(item=>{
         const {top,bottom,height} = item.getBoundingClientRect()
-        return height > 0 && top >= 0 && bottom <= innerHeight
+        return height > 0 && top >= roof && bottom <= innerHeight
       })
       return {focused:el===document.activeElement,visible,gap}
     })
@@ -539,7 +544,7 @@ test('an unknown speed, a measurement and a warning keep the same reading and re
   next.measurement = null
   const {page,close} = await open(browser,{data,manualClock:true})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const slider = page.locator('#layers')
   const readings = page.locator('.memory-scale > span,.breakdown dd:visible,#layers,.ends output,#speed,#speed-note,#apply')
   const layout = () => readings.evaluateAll(items=>items.map(el=>{
@@ -550,7 +555,7 @@ test('an unknown speed, a measurement and a warning keep the same reading and re
     await page.setViewportSize({width,height:640})
     await page.emulateMedia({forcedColors:width===390 ? 'active' : 'none'})
     await slider.press('Home')
-    assert.equal(await page.locator('#system .available').innerText(),'1023 bytes over budget')
+    assert.equal(await page.locator('#system .available').innerText(),'1023 bytes short')
     const before = await layout()
     await slider.press('ArrowRight')
     assert.equal(await page.locator('#speed').innerText(),'Speed unknown')
@@ -563,7 +568,7 @@ test('an unknown speed, a measurement and a warning keep the same reading and re
 
 test('manual placement stays explicit even when it happens to equal Auto',async()=>{
   const {page,close} = await open(browser,{data:capture()})
-  const inspect = () => page.locator('button[data-action="machine"]').click()
+  const inspect = () => page.locator('#side [data-place=machine]').click()
   const slider = page.locator('#layers')
   const apply = async () => {
     await page.locator('#apply').click()
@@ -585,7 +590,7 @@ test('switching previews rejects an equal-size replacement of the second part be
   const data = capture()
   const {page,close} = await open(browser,{data,manualClock:true})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const picker = page.getByLabel('Preview a model')
   await picker.waitFor()
   const changed = structuredClone(data)
@@ -618,7 +623,7 @@ test('only an explicit processor choice survives a new file, including a trip th
   Object.assign(data.setup,adapter,placement(data.setup.model.id),{last:null,runtimeId:'fixture-vulkan'})
   const {page,capture:shot,close} = await open(browser,{data,manualClock:true})
   t.after(close)
-  const inspect = () => page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const inspect = () => page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const slider = page.locator('#layers')
   const picker = page.getByLabel('Preview a model')
   const check = async layers=>{
@@ -692,7 +697,7 @@ for (const failure of ['driver','device']) test(`a lost ${failure} preserves the
   t.after(close)
   const layers = page.locator('#layers')
   const applied = () => page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.layers)
-  await page.getByRole('button',{name:'Inspect memory'}).click()
+  await page.getByRole('button',{name:'See if a model fits'}).click()
   await layers.press('Home')
   await layers.press('ArrowRight')
   await layers.press('ArrowRight')
@@ -733,7 +738,7 @@ for (const failure of ['driver','device']) test(`a lost ${failure} preserves the
     assert.match(await sliderDescription(page),/^Move right/)
   } else {
     assert.equal(await layers.count(),0)
-    assert.equal(await page.locator('#apply').innerText(),'Review processor')
+    assert.equal(await page.locator('#apply').innerText(),'Use the processor')
     assert.match(await page.locator('#speed-note').innerText(),/Measured on processor/)
     assert.match(await page.locator('.no-split').innerText(),/estimate shows the same model on your processor/)
   }
@@ -753,12 +758,12 @@ test('an oversized split spills without becoming an offer or a launch',async()=>
   const p = h.projection.points.at(-1)
   p.blocked = 'gpu'
   const {page,capture:shot,close} = await open(browser,{data:h})
-  await page.locator('button[data-action="machine"]').click()
+  await page.locator('#side [data-place=machine]').click()
   assert.equal(await page.locator('#video').getAttribute('data-over'),'true')
-  assert.match(await page.locator('#video .available').innerText(),/over budget/)
+  assert.match(await page.locator('#video .available').innerText(),/short/)
   assert.equal(await page.locator('#apply').isDisabled(),true)
-  assert.equal(await page.locator('#speed').innerText(),'Over budget')
-  assert.match(await sliderDescription(page),/^Graphics memory 4\.9\sGiB over budget\. Move toward the processor\.$/)
+  assert.equal(await page.locator('#speed').innerText(),'Doesn’t fit')
+  assert.match(await sliderDescription(page),/^GPU memory 4\.9\sGiB short\. Drag the slider left\.$/)
   const unsafe = await page.locator('.marks b').first().boundingBox()
   assert.ok(unsafe && unsafe.width > 0 && unsafe.height >= 8)
   await shot('preview-over')
@@ -783,26 +788,26 @@ test('keyboard placement reads the current deficit and only announces advice whe
   h.history = []
   const {page,capture:shot,close} = await open(browser,{data:h})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const slider = page.getByRole('slider',{name:'Where the model runs'})
   await page.locator('#split-alert[role=status]').evaluate(el=>{
     window.spoken = []
     new MutationObserver(()=>window.spoken.push(el.textContent)).observe(el,{childList:true})
   })
   await slider.press('ArrowRight')
-  assert.match(await sliderDescription(page),/^Graphics memory under 0\.1\sGiB over budget\. Move toward the processor\.$/)
+  assert.match(await sliderDescription(page),/^GPU memory under 0\.1\sGiB short\. Drag the slider left\.$/)
   await shot('split-first-crossing')
   await slider.press('ArrowRight')
   await slider.press('End')
-  assert.match(await sliderDescription(page),/^Graphics memory 0\.4\sGiB over budget\. Move toward the processor\.$/)
+  assert.match(await sliderDescription(page),/^GPU memory 0\.4\sGiB short\. Drag the slider left\.$/)
   await slider.press('Home')
-  assert.equal(await sliderDescription(page),'System memory 1 byte over budget. Move toward the GPU.')
+  assert.equal(await sliderDescription(page),'RAM 1 byte short. Drag the slider right.')
   await shot('split-system-short')
   await slider.press('ArrowRight')
   assert.match(await sliderDescription(page),/^Move right/)
   await slider.press('ArrowRight')
   assert.deepEqual(await page.evaluate(()=>window.spoken),[
-    'Graphics memory over budget. Move toward the processor.', 'System memory over budget. Move toward the GPU.', 'Within budget.',
+    'Not enough GPU memory. Drag the slider left.', 'Not enough RAM. Drag the slider right.', 'Within budget.',
   ])
   assert(await page.locator('#apply').isEnabled())
   assert(await slider.evaluate(el=>el===document.activeElement && !window.commands.some(c=>c.name==='start')))
@@ -816,9 +821,9 @@ test('a missing reading names the unknown pool without claiming a shortfall',asy
   t.after(close)
   await action('machine').click()
   await page.locator('#layers').press('Home')
-  assert.equal(await sliderDescription(page),'Free system memory is unknown.')
-  assert.equal(await page.locator('#speed-note').innerText(),'Free system memory is unknown.')
-  assert.equal(await page.locator('#split-alert').textContent(),'Free system memory is unknown.')
+  assert.equal(await sliderDescription(page),'Free RAM is unknown.')
+  assert.equal(await page.locator('#speed-note').innerText(),'Free RAM is unknown.')
+  assert.equal(await page.locator('#split-alert').textContent(),'Free RAM is unknown.')
   assert(await page.locator('#apply').isDisabled())
 })
 
@@ -826,7 +831,7 @@ const refreshMemory = 'Close other apps, then switch to Live and back.'
 
 test('reserve labels distinguish a shortfall from a target down to one byte at 320 px', async t => {
   const h = capture(), GiB = 2**30
-  // A quarter GiB remains on the card and system memory is one byte below its target.
+  // A quarter GiB remains on the card and RAM is one byte below its target.
   Object.assign(h.machine.gpus[0], {used:11.75*GiB,free:.25*GiB})
   h.machine.ramAvailable = 2*GiB-1
   for (const p of h.projection.points) p.blocked = p.gpuNeeded ? 'gpu' : 'memory'
@@ -834,7 +839,7 @@ test('reserve labels distinguish a shortfall from a target down to one byte at 3
   t.after(close)
   await action('machine').click()
   const slider = page.locator('#layers')
-  const reserve = id => page.locator('#'+id+' .breakdown > div').filter({hasText:'Reserve'}).locator('dd')
+  const reserve = id => page.locator('#'+id+' .breakdown > div').filter({hasText:'Kept for apps'}).locator('dd')
   const video = reserve('video')
   await slider.press('End')
   await page.locator('#split-alert').evaluate(el=>{
@@ -852,8 +857,8 @@ test('reserve labels distinguish a shortfall from a target down to one byte at 3
   assert.match(await reserve('system').getAttribute('aria-label'),/Short by under 0\.1\sGiB/)
   await page.locator('.method summary').click()
   const detail = page.locator('#reserve-detail')
-  assert.match(await detail.innerText(),/Graphics memory.*268,435,456 of 805,306,368 bytes/)
-  assert.match(await detail.innerText(),/System memory.*2,147,483,647 of 2,147,483,648 bytes/)
+  assert.match(await detail.innerText(),/GPU memory.*268,435,456 of 805,306,368 bytes/)
+  assert.match(await detail.innerText(),/RAM.*2,147,483,647 of 2,147,483,648 bytes/)
   await page.locator('.method summary').click()
   assert.equal(await page.locator('#video .allocation i').nth(1).evaluate(el=>el.style.width),'0%')
   for (const width of [1220,940,610,380,320]) {
@@ -862,15 +867,15 @@ test('reserve labels distinguish a shortfall from a target down to one byte at 3
       nodes.every(el => el.getBoundingClientRect().right <= el.closest('figure').getBoundingClientRect().right+1))
     assert(aligned,'Reserve text exceeds the memory column at '+width+' px')
     assert.equal(await page.locator('#speed-note').innerText(),refreshMemory)
-    assert.equal(await page.locator('#split-alert').textContent(),'System and graphics memory over budget. '+refreshMemory)
+    assert.equal(await page.locator('#split-alert').textContent(),'Not enough RAM or GPU memory. '+refreshMemory)
     assert.equal((await sliderDescription(page)).replaceAll('\u00a0',' '),
-      'System memory 0.4 GiB over budget. Graphics memory 6.7 GiB over budget. '+refreshMemory)
+      'RAM 0.4 GiB short. GPU memory 6.7 GiB short. '+refreshMemory)
     assert(await page.locator('#apply').isDisabled())
     if (width === 320 || width === 1220) await shot('reserve-short-'+width)
     const top = await slider.evaluate(el=>el.getBoundingClientRect().top+scrollY)
     await slider.press('Home')
-    assert.equal(await page.locator('#split-alert').textContent(),'System memory over budget. '+refreshMemory)
-    assert.equal(await video.textContent(),'0.0\u00a0GiB target')
+    assert.equal(await page.locator('#split-alert').textContent(),'Not enough RAM. '+refreshMemory)
+    assert.equal(await video.textContent(),'0.0\u00a0GiB')
     assert.equal(await video.getAttribute('aria-label'),null)
     assert.equal(await slider.evaluate(el=>el.getBoundingClientRect().top+scrollY),top)
     await slider.press('End')
@@ -885,11 +890,11 @@ test('at the exact reserve a single short pool needs a new reading of the same f
   for (const p of points) p.blocked = 'memory'
   const {page,close,capture:shot} = await open(browser,{data,manualClock:true})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const slider = page.locator('#layers')
   await slider.press('End')
-  assert.equal((await sliderDescription(page)).replaceAll('\u00a0',' '),'System memory 0.4 GiB over budget. '+refreshMemory)
-  assert.equal(await page.locator('#split-alert').textContent(),'System memory over budget. '+refreshMemory)
+  assert.equal((await sliderDescription(page)).replaceAll('\u00a0',' '),'RAM 0.4 GiB short. '+refreshMemory)
+  assert.equal(await page.locator('#split-alert').textContent(),'Not enough RAM. '+refreshMemory)
   await shot('reserve-equal-system')
   const recheck = async () => {
     await page.getByRole('button',{name:'Live',exact:true}).press('Enter')
@@ -952,7 +957,7 @@ test('an eight GiB shared pool distinguishes a temporary shortage from an imposs
   const {page,close,capture:shot} = await open(browser,{data,manualClock:true})
   t.after(close)
   await page.setViewportSize({width:320,height:640})
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const note = page.locator('#speed-note')
   assert.equal(await note.innerText(),refreshMemory)
   const quote = structuredClone(data)
@@ -973,10 +978,10 @@ test('an eight GiB shared pool distinguishes a temporary shortage from an imposs
     assert(await page.locator('#apply').isDisabled())
   }
   await change(quote,ramNeeded)
-  const impossible = 'With the reserve, the estimate exceeds 8.0 GiB of shared memory. Free memory and try a smaller file.'
+  const impossible = 'With memory kept for other apps, it needs more than 8.0 GiB of shared memory. Free memory and try a smaller file.'
   const plain = el=>el.textContent.replaceAll('\u00a0',' ')
   assert.equal(await note.evaluate(plain),impossible)
-  assert.equal(await page.locator('#split-alert').evaluate(plain),'Shared memory over budget. '+impossible)
+  assert.equal(await page.locator('#split-alert').evaluate(plain),'Not enough shared memory. '+impossible)
   await shot('reserve-total-shared-320-fixture')
   await page.setViewportSize({width:1220,height:820})
   await shot('reserve-total-shared-fixture')
@@ -993,12 +998,12 @@ test('a shared pool at the reserve keeps its sole shortfall and recovery visible
   const {page,close,capture:shot} = await open(browser,{data,simulated:data,manualClock:true})
   t.after(close)
   await page.setViewportSize({width:320,height:640})
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   await page.locator('.no-split').waitFor()
   assert.equal(await page.locator('#layers,#video').count(),0)
-  assert.match(await page.locator('#system .available').innerText(),/5\.9\sGiB over budget/)
+  assert.match(await page.locator('#system .available').innerText(),/5\.9\sGiB short/)
   assert.equal(await page.locator('#speed-note').innerText(),refreshMemory)
-  assert.equal(await page.locator('#split-alert[role=status]').textContent(),'Shared memory over budget. '+refreshMemory)
+  assert.equal(await page.locator('#split-alert[role=status]').textContent(),'Not enough shared memory. '+refreshMemory)
   assert(await page.locator('#apply').isDisabled())
   await shot('reserve-shared-320')
   await page.keyboard.press('Control+Shift+d')
@@ -1019,16 +1024,17 @@ async function tune(t) {
   t.after(ui.close)
   const {page} = ui
   await page.setViewportSize({width:320,height:506})
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   await page.locator('[data-mode=live]').press('Enter')
   await page.locator('[data-live=true]').waitFor()
   await page.keyboard.press('Control+Shift+d')
   const inView = async selector => {
     const bounds = await page.locator(selector).evaluate(el=>{
       const {top,bottom} = el.getBoundingClientRect()
-      return {focus:el===document.activeElement,top,bottom,height:innerHeight}
+      const roof = document.querySelector('#bar').getBoundingClientRect().bottom
+      return {focus:el===document.activeElement,top,bottom,roof,height:innerHeight}
     })
-    assert(bounds.focus && bounds.top>=4 && bounds.bottom+4<=bounds.height,selector+' '+JSON.stringify(bounds))
+    assert(bounds.focus && bounds.top>=bounds.roof+4 && bounds.bottom+4<=bounds.height,selector+' '+JSON.stringify(bounds))
   }
   return {...ui,inView,picker:page.locator('#tuning select')}
 }
@@ -1088,7 +1094,7 @@ test('developer profiles never call sample, start or the regular planner',async(
   simulated.history = []
   simulated.setup.last = null
   const {page,capture:shot,close} = await open(browser,{data:h,simulated,manualClock:true})
-  await page.locator('button[data-action="machine"]').click()
+  await page.locator('#side [data-place=machine]').click()
   await page.keyboard.press('Control+Shift+d')
   const panel = page.locator('#tuning')
   await panel.locator('select').selectOption('hot')
@@ -1210,7 +1216,7 @@ test('a recording opens from history without running the model and never jumps v
   const play = page.locator('#play'), rail = page.locator('#playhead')
   await rail.waitFor()
   assert.equal(await play.innerText(),'Play')
-  assert.equal(await page.locator('.telemetry').getByText('Fan target').count(),1)
+  assert.equal(await page.locator('.telemetry').getByText('Fan setting').count(),1)
   assert.ok(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight))
   for (const [width,height] of [[1220,820],[940,720],[380,820],[320,640]]) {
     await page.setViewportSize({width,height})

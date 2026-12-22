@@ -32,7 +32,7 @@ export function memoryBudget({total, used, free, add, reserve = 0}: Reading) {
   const margin = bytes > 0 && bytes < 1024 ? bytes + (bytes === 1 ? ' byte' : ' bytes') : memorySize(bytes)
   return {
     free, allowed, room, deficit: Math.max(0,-left), reserveShortfall: Math.max(0,-room),
-    detail: add === undefined ? memorySize(free)+' free' : margin + (left < 0 ? ' over budget' : ' spare'),
+    detail: add === undefined ? memorySize(free)+' free' : margin + (left < 0 ? ' short' : ' spare'),
   }
 }
 

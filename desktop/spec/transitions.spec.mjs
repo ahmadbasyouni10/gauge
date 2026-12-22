@@ -66,12 +66,12 @@ for (const pool of ['shared','graphics']) {
     const quoted = await reason.innerText()
     await advance(page,changes(0))
     assert.equal(await reason.innerText(),quoted)
-    assert.match(quoted,pool==='shared' ? /6\.0\sGiB of shared memory/ : /6\.2\sGiB of graphics memory/)
+    assert.match(quoted,pool==='shared' ? /6\.0\sGiB of shared memory/ : /6\.2\sGiB of GPU memory/)
     assert.doesNotMatch(quoted,/left after loading|90\.0\sGiB/)
     assert(await action('test').evaluate(el=>el===document.activeElement && !el.disabled))
     await advance(page,changes(-1))
     assert.equal(await action('test').count(),0)
-    assert.match(await page.locator('.decision .kicker').textContent(),pool==='shared' ? /Shared memory was low/ : /Graphics memory was low/)
+    assert.match(await page.locator('.decision .kicker').textContent(),pool==='shared' ? /Shared memory was low/ : /GPU memory was low/)
     assert.match(await reason.innerText(),/1 byte short/)
     await advance(page,{busy:true,appsKnown:true,apps:['browser','game']})
     assert.match(await reason.innerText(),/game or heavy graphics/)
@@ -93,7 +93,7 @@ test('a Windows loading warning follows the sensor without replacing the quote o
   await button.focus()
   await button.evaluate(el=>window.testAction=el)
   await advance(page,{ramAvailable:7*GiB})
-  assert.match(await warning.innerText(),/less than the .*reserve/)
+  assert.match(await warning.innerText(),/less than the .*kept for other apps/)
   assert.match(await button.getAttribute('aria-describedby'),/offer-load/)
   await advance(page,{ramAvailable:5*GiB})
   assert.match(await warning.innerText(),/Closing apps can help/)
@@ -118,8 +118,8 @@ test('Home withdraws a stale offer and the preview quotes the displayed file aga
   assert.equal(await action('test').count(),0)
   assert.equal(await action('chat').count(),0)
   await capture('offer-changed')
-  await page.locator('button[data-action="machine"]').click()
-  assert.match(await page.locator('#video .available').textContent(),/over budget/)
+  await page.locator('#side [data-place=machine]').click()
+  assert.match(await page.locator('#video .available').textContent(),/short/)
   assert.equal(await page.locator('#apply').isDisabled(),true)
   const requests = await page.evaluate(()=>window.commands.filter(c=>c.name==='home').map(c=>c.args.choices))
   assert.equal(requests.at(-1).selected,'q35-9')
@@ -150,7 +150,7 @@ async function recordXray({page, action, capture}, showEntry = false) {
     await capture('xray-setup-fixture')
   }
   await start.click()
-  await page.getByRole('heading',{name:'Recording a forward pass'}).waitFor()
+  await page.getByRole('heading',{name:'Recording each step'}).waitFor()
   await action('cancel').waitFor()
   assert.equal(await page.locator('progress').getAttribute('value'),null)
   assert.equal(await page.locator('progress').isVisible(),false)
@@ -162,6 +162,8 @@ test('a pending priority change cannot open details or launch the older setup', 
   const ui = await open(browser,{data:fixture()})
   const {page,action,capture} = ui
   t.after(ui.close)
+  const color = button => button.evaluate(el=>getComputedStyle(el).backgroundColor)
+  const ready = await color(action('test'))
   const quote = await holdNextReply(page,'home')
   await page.locator('[data-value=quiet]').click()
   await quote.wait()
@@ -170,8 +172,8 @@ test('a pending priority change cannot open details or launch the older setup', 
   assert.equal(await page.locator('main').getAttribute('aria-busy'),'true')
   assert.equal(await page.locator('[data-value=quiet]').getAttribute('aria-pressed'),'true')
   assert.match(await page.locator('.kicker').innerText(),/Checking quiet mode/i)
-  const color = button => button.evaluate(el=>getComputedStyle(el).backgroundColor)
-  assert.equal(await color(action('test')),await color(page.locator('[data-value="quiet"]')))
+  assert.notEqual(await color(action('test')),ready)
+  assert.equal(await color(action('test')),await color(page.locator('#side [aria-current=page]')))
   await capture('preference-pending-fixture')
   await action('setup').dispatchEvent('click')
   assert.equal(await page.locator('dialog[open]').count(),0)
@@ -211,7 +213,7 @@ test('a missing X-ray pass returns to Home without opening a partial graph', asy
 
 test('a pending file request cannot apply an old file or supersede a return Home',async()=>{
   const {page,action,capture,close} = await open(browser,{data:fixture()})
-  await page.locator('button[data-action=machine]').click()
+  await page.locator('#side [data-place=machine]').click()
   const quote = await holdNextReply(page,'home')
   await page.locator('#preview-file').selectOption('q25-05')
   await quote.wait()
@@ -232,7 +234,7 @@ test('a pending file request cannot apply an old file or supersede a return Home
 
 test('live readings do not discard a manual draft',async()=>{
   const {page,close} = await open(browser,{data:fixture()})
-  await page.locator('button[data-action=machine]').click()
+  await page.locator('#side [data-place=machine]').click()
   await page.locator('#layers').press('ArrowLeft')
   await page.evaluate(()=>window.data.setup.layers = 32)
   await page.locator('[data-mode=live]').click()
@@ -246,7 +248,7 @@ test('live readings do not discard a manual draft',async()=>{
 
 test('a gap in telemetry cannot connect two readings',async()=>{
   const {page,close} = await open(browser,{data:fixture()})
-  await page.locator('button[data-action=machine]').click()
+  await page.locator('#side [data-place=machine]').click()
   await page.locator('[data-mode=live]').click()
   await page.locator('.inspector[data-live=true]').waitFor()
   const path = await page.evaluate(async()=>{
@@ -279,24 +281,29 @@ test('heat cannot survive a seek to a missing or cold sensor',async()=>{
   const rail = page.locator('#playhead')
   await rail.waitFor()
   await page.evaluate(()=>{
-    const canvas = document.querySelector('#video .spray')
+    const canvas = document.querySelector('#video canvas')
     const ctx = canvas.getContext('2d')
-    window.hasInk = () => ctx.getImageData(0,0,canvas.width,canvas.height).data.some(v=>v!==0)
+    // Only the heated slots and fans are this red. The gold contacts stay well below.
+    window.glows = () => {
+      const {data} = ctx.getImageData(0,0,canvas.width,canvas.height)
+      for (let i=0;i<data.length;i+=4) if (data[i+3]>200 && data[i]>data[i+1]+60) return true
+      return false
+    }
   })
   await page.locator('#pace').selectOption('0.1')
   await rail.fill(String(t.promptMs+100))
   await page.locator('#play').click()
-  await page.waitForFunction(()=>window.hasInk())
+  await page.waitForFunction(()=>window.glows())
   await rail.press('Home')
-  assert.equal(await page.evaluate(()=>window.hasInk()),false)
+  assert.equal(await page.evaluate(()=>window.glows()),false)
   await page.locator('#play').click()
   await page.waitForTimeout(150)
-  assert.equal(await page.evaluate(()=>window.hasInk()),false)
+  assert.equal(await page.evaluate(()=>window.glows()),false)
   await rail.fill(String(t.doneMs - 100))
   await page.locator('#play').click()
-  await page.waitForFunction(()=>window.hasInk())
+  await page.waitForFunction(()=>window.glows())
   await page.getByRole('button',{name:'Replay',exact:true}).waitFor()
   await page.locator('#play').click()
-  assert.equal(await page.evaluate(()=>window.hasInk()),false)
+  assert.equal(await page.evaluate(()=>window.glows()),false)
   await close()
 })

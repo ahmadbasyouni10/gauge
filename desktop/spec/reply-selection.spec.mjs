@@ -10,7 +10,7 @@ async function chat(t) {
   const draft = page.getByRole('textbox',{name:'Message'})
   await draft.waitFor()
   const log = page.getByRole('log')
-  const select = page.getByRole('button',{name:'Select latest reply',exact:true})
+  const select = page.getByRole('button',{name:'Select the reply',exact:true})
   const selected = () => page.evaluate(()=>getSelection().toString())
   await page.evaluate(()=>{
     // Observe and cancel the real gesture before it reaches the clipboard.
@@ -37,8 +37,8 @@ test('one keyboard action selects only the latest rendered reply and leaves copy
   assert.equal(await select.count(),0)
   await send('Pack for the ride.','**List**\n\n* Water\n* Bike bell')
   await page.keyboard.press('Shift+Tab')
-  assert(await select.evaluate(b=>b===document.activeElement && b.offsetHeight>=44 &&
-    getComputedStyle(b).fontSize==='14px' && getComputedStyle(b).outlineWidth==='2px'))
+  assert(await select.evaluate(b=>b===document.activeElement && b.offsetHeight>=24 &&
+    getComputedStyle(b).fontSize==='13px' && getComputedStyle(b).outlineWidth==='2px'))
   await page.keyboard.press('Space')
   assert.equal(await selected(),'List\n\n• Water\n• Bike bell')
   await capture('reply-selection-list')

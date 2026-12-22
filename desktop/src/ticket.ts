@@ -41,10 +41,10 @@ function finding(t: Ticket): string {
     return 'One miss rules out unattended work.'
   }
   switch (t.reason) {
-    case 'passed': return 'Checks passed. First token within 2 seconds.'
+    case 'passed': return 'Checks passed. The reply started within 2 seconds.'
     case 'failed': return 'Missed ' + new Intl.ListFormat('en').format(t.missed.map(name => `“${question(name)}”`)) + '.'
-    case 'late': return 'Checks passed. First token took over 2 seconds.'
-    case 'firstUnknown': return 'Checks passed. First token wasn’t timed.'
+    case 'late': return 'Checks passed. The reply took over 2 seconds to start.'
+    case 'firstUnknown': return 'Checks passed. Its start wasn’t timed.'
     case 'slow': return 'Checks passed. Wrote under 15 tokens/s.'
     case 'verySlow': return 'Checks passed. Wrote under 3 tokens/s.'
     case 'placement': return t.confirmed == null ? 'GPU layer count unconfirmed.' : 'Layer placement differed from the plan.'
@@ -68,7 +68,7 @@ function readings(t: Ticket): [string,string][] {
     if (t.sample?.benchmark) {
       rows.push(['Prior tokens',number(t.sample.depth)],
         ['Mean writing speed', measured],['Repetitions',number(t.sample.repeats)])
-    } else rows.push(['Writing',measured],['First token',duration(t.firstMs)])
+    } else rows.push(['Writing',measured],['Reply starts after',duration(t.firstMs)])
   }
   rows.push([t.sample && !t.sample.benchmark ? 'GPU after writing' : 'GPU temperature',
     t.temperature === null ? 'Not recorded' : number(t.temperature) + ' °C'])

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
-import { basename, extname, resolve } from 'node:path'
+import { extname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 
@@ -52,14 +52,6 @@ export const launch = () => chromium.launch({
 export async function screenshot(page, path) {
   // A fixed dialog covers the viewport, even when the underlying page is taller.
   const fullPage = !await page.locator('dialog[open]').count()
-  if (fullPage) {
-    // After a resize, Edge can capture the card before its offscreen canvas
-    // has been composited. Playwright waits for stable frames even with a paused clock.
-    for (const canvas of await page.locator('canvas.medium:visible').elementHandles()) {
-      try { await canvas.waitForElementState('stable') }
-      finally { await canvas.dispose() }
-    }
-  }
   return page.screenshot({path, fullPage, animations:'disabled'})
 }
 
@@ -109,7 +101,7 @@ export async function open(browser, options = {}) {
       external.push(url.origin)
       return route.abort()
     }
-    const name = basename(url.pathname) || 'index.html'
+    const name = url.pathname.slice(1) || 'index.html'
     return route.fulfill({path: resolve(dist, name), contentType: types[extname(name)]})
   })
   // This adapter is only in the test process. The application never reads a fixture.
@@ -174,6 +166,7 @@ export async function open(browser, options = {}) {
         case 'status':
           if (window.disconnected) throw new Error('Transport stopped')
           return structuredClone({sessionId:activeId(),...window.stage})
+        case 'typing': return
         case 'send':
           if (args.sessionId !== activeId()) throw new Error('This chat has ended.')
           window.stage = {stage: 'ready', sessionId:activeId(), output: args.text, replyId: args.replyId}

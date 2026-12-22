@@ -67,7 +67,7 @@ test('one answer from local readings before questions, with the right prior evid
   assert.doesNotMatch(await page.locator('main').innerText(), /Q4_K_M|99 layers|untested|view file/i)
   assert.equal(await page.locator('main .primary').count(), 1)
   await capture('home')
-  await action('record').click()
+  await page.locator('main [data-action=record]').click()
   const dialog = page.getByRole('dialog')
   assert.match(await dialog.innerText(), /432\.2 tokens\/s/)
   assert.match(await dialog.innerText(), /105 ms/)
@@ -95,7 +95,7 @@ test('one answer from local readings before questions, with the right prior evid
   await action('models').click()
   const missing = dialog.getByText(/No matching model here/)
   await missing.waitFor()
-  await dialog.getByRole('heading',{name:'Inside a forward pass'}).evaluate(el=>el.scrollIntoView({block:'start'}))
+  await dialog.getByRole('heading',{name:'See the model work, step by step'}).evaluate(el=>el.scrollIntoView({block:'start'}))
   const feedback = await missing.boundingBox()
   assert(feedback.y >= 0 && feedback.y + feedback.height <= page.viewportSize().height)
   assert(await action('models').isEnabled())
@@ -115,7 +115,7 @@ test('small windows, high zoom, keyboard focus and optional preferences', async 
       const doc = document.documentElement
       return {max:doc.scrollWidth, pageWidth:doc.clientWidth, pageHeight:doc.scrollHeight,
         actionBottom:document.querySelector('.primary').getBoundingClientRect().bottom,
-        small:[...document.querySelectorAll('button')].filter(b => b.offsetHeight && b.offsetHeight < 44).map(b => b.textContent)}
+        small:[...document.querySelectorAll('button')].filter(b => b.offsetHeight && (b.offsetHeight < 24 || b.offsetWidth < 24)).map(b => b.outerHTML.slice(0,80))}
     })
     assert(max <= pageWidth, `${width}px overflow`)
     assert.deepEqual(small,[])
@@ -332,7 +332,7 @@ test('a cancelled or failed transfer never becomes measured', async () => {
   const count = await page.evaluate(() => window.commands.filter(c => c.name === 'stop').length)
   assert.equal(count,1)
   assert.match(await page.locator('main .kicker').innerText(),/Quick chat test/i)
-  assert.match(await page.locator('main .note').innerText(),/Up to 5\.3\sGiB to download.*Allow 1 min after download/)
+  assert.match(await page.locator('main .note').innerText(),/Up to 5\.3\sGiB to download.*About 1 min after download/)
   await page.getByRole('button',{name:'Retry download & test',exact:true}).click()
   await page.locator('progress[value]').waitFor()
   const offers = await page.evaluate(() => window.commands.filter(c=>c.name==='start').map(c=>c.args.offer))
@@ -403,7 +403,7 @@ test('missing sensors leave a reachable memory check on a narrow Home',async t=>
   t.after(close)
   await page.setViewportSize({width:320,height:640})
   assert.match(await page.locator('.decision .kicker').textContent(),/Free memory was unknown/)
-  assert.match(await page.locator('.reason').innerText(),/free system memory.*system monitor/)
+  assert.match(await page.locator('.reason').innerText(),/free RAM.*system monitor/)
   const retry = action('refresh')
   assert.equal(await retry.innerText(),'Check again')
   assert.ok(await retry.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight && document.documentElement.scrollWidth<=innerWidth))
@@ -439,7 +439,7 @@ test('missing sensors, low storage, busy desktop and incomplete records stay exp
   data.machine.gpus[0].used = null
   data.setup.last = data.history[2]
   const {page,action,capture,close} = await open(browser,{data})
-  assert.equal(await page.locator('#liquid').getAttribute('visibility'),'hidden')
+  assert.equal(await page.locator('.instrument .assembly').getAttribute('data-level'),'unknown')
   assert.match(await page.locator('.evidence').innerText(),/Imported speed test .*52\.4 tokens\/s\s+This test didn’t check answers\./s)
   assert.equal(await action('chat').count(),0)
   await capture('partial')

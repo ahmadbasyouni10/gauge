@@ -1135,7 +1135,7 @@ dependencies = [
 
 [[package]]
 name = "gauge-desktop"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "gauge-local",
  "open",
@@ -1151,7 +1151,7 @@ dependencies = [
 
 [[package]]
 name = "gauge-local"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",

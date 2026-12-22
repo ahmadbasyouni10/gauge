@@ -37,7 +37,7 @@ async function repair(t,processor=false) {
   await page.locator('.decision').waitFor()
   assert.equal((await latest(page)).repairEngine,true)
   assert.equal(await action('test').count(),0)
-  await page.locator('button[data-action=machine]').press('Enter')
+  await page.locator('#side [data-place=machine]').press('Enter')
   await page.locator('#layers').waitFor()
   return view
 }

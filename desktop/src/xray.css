@@ -29,7 +29,7 @@
 .xr-shapes figcaption { margin-top: 12px }
 .xr-bar, .xr-actions, .xr-jumps, .xr-scale { display: flex; align-items: center; gap: 16px }
 .xr-bar { margin-top: 16px; flex-wrap: wrap }
-.xr-counter { min-width: 200px }
+.xr-counter { min-width: min(200px,100%) }
 .xr-actions { margin-left: auto }
 .xr-actions [aria-disabled="true"] { opacity: .5; cursor: default }
 .xr-jump { min-height: 44px; display: inline-flex; gap: 4px; color: var(--soft); align-items: center; font-size: 14px; font-weight: 550; position: relative }

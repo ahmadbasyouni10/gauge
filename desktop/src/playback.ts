@@ -72,10 +72,10 @@ function origin(r: Run, t: Trace) {
     ${measuredTable(t)}
     <p>Recorded ${time(t.startedAt)} on ${esc(r.build)}. Replay starts just before loading. It skips downloads and file checks and never reloads the model.</p>
     <p>The blocks show overall loading progress. They cannot identify disk reads or transfers across PCIe.</p>
-    <p>${t.placement ? 'The loader reports a GPU layer count. Individual weights can stay in system memory.' : 'The loader did not confirm layer placement.'} ${r.cpuExperts ? `The setup requested routed expert weights on the processor for the first ${r.cpuExperts} blocks.` : ''}</p>
+    <p>${t.placement ? 'The loader reports a GPU layer count. Individual weights can stay in RAM.' : 'The loader did not confirm layer placement.'} ${r.cpuExperts ? `The setup requested routed expert weights on the processor for the first ${r.cpuExperts} blocks.` : ''}</p>
     </div><div>
     <h3>How to read this replay</h3>
-    <p>The liquid holds each reading until the next sample. It includes other apps. Each figure rounds separately.</p>
+    <p>The liquid shows all memory in use, including other apps.</p>
     ${t.samples.some(s=>s.fan != null && !s.unavailable) ? `<p>${(t.fanTarget || r.backend === 'cuda') ? 'Fan motion follows the speed requested by the NVIDIA driver. The fan can turn at a different speed.' : 'Fan movement is relative to a reported maximum speed.'}</p>` : ''}
     ${thermal ? `<p>${thermal} Brief slowdowns can fall between samples.</p>` : ''}
     ${!r.gpu || energyReading(r,t) ? '' : t.energy ?

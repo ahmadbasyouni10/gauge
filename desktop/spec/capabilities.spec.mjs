@@ -17,5 +17,10 @@ test('the installed main window can invoke exactly the commands called by the co
   assert.deepEqual(names,calls)
   assert.deepEqual(capability.windows,['main'])
   assert.equal(capability.remote,undefined)
-  assert.deepEqual(capability.permissions.sort(),calls.map(name=>'allow-'+name.replaceAll('_','-')).sort())
+  const frame = capability.permissions.filter(name=>name.startsWith('core:'))
+  // The drawn title bar moves, minimizes, maximizes and closes this window. Nothing else from Tauri's core is open.
+  assert.deepEqual(frame.map(name=>name.replace('core:window:allow-','')).sort(),['close','internal-toggle-maximize','minimize','start-dragging','toggle-maximize'])
+  const captions = [...read('dist/shell.js').matchAll(/caption\(['"]([a-z_]+)['"]/g)].map(m=>m[1].replaceAll('_','-'))
+  assert.deepEqual(captions.sort(),['close','minimize','toggle-maximize'])
+  assert.deepEqual(capability.permissions.filter(name=>!name.startsWith('core:')).sort(),calls.map(name=>'allow-'+name.replaceAll('_','-')).sort())
 })

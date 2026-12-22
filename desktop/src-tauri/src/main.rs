@@ -264,7 +264,7 @@ fn model_folder_matches(
                 .is_ok_and(|model| model.identity() == file.identity)
             || replacing.is_some_and(|wanted| wanted != file.identity))
     {
-        return Err("The selected file changed. Choose it again in Explore.".into());
+        return Err("The selected file changed. Choose it again in Models.".into());
     }
     Ok(Library::matching_sets(profile, path, catalog, replacing))
 }
@@ -391,6 +391,11 @@ fn status(app: State<'_, Desktop>) -> Status {
 #[tauri::command]
 fn stop(app: State<'_, Desktop>, session_id: String) {
     app.worker.stop_session(&session_id)
+}
+
+#[tauri::command]
+fn typing(app: State<'_, Desktop>, session_id: String) {
+    app.worker.typing(&session_id)
 }
 
 #[tauri::command]
@@ -607,6 +612,7 @@ fn main() {
             start,
             status,
             stop,
+            typing,
             send,
             rendered,
             choose_folder,
@@ -625,7 +631,7 @@ fn main() {
         .setup(move |app| {
             for config in &windows {
                 if let Err(error) = tauri::WebviewWindowBuilder::from_config(app.handle(), config)
-                    .and_then(|window| window.build())
+                    .and_then(|window| framed(window).build())
                 {
                     startup::failed(smoke, &error);
                 }
@@ -664,6 +670,18 @@ fn main() {
         })
         .run(context)
         .unwrap_or_else(|error| startup::failed(smoke, &error))
+}
+
+/// The page draws its own title bar. macOS keeps its three buttons over it.
+fn framed<R: tauri::Runtime, M: Manager<R>>(
+    window: tauri::WebviewWindowBuilder<'_, R, M>,
+) -> tauri::WebviewWindowBuilder<'_, R, M> {
+    #[cfg(target_os = "macos")]
+    return window
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    #[cfg(not(target_os = "macos"))]
+    window.decorations(false)
 }
 
 #[cfg(test)]

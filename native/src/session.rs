@@ -8,15 +8,15 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use gauge_acquire::{
-    Artifact, RuntimeConflict, check_file_in, ensure_engine, ensure_file_in, planned_file_bytes,
-    validate_runtime_cancellable,
+    Artifact, Held, RuntimeConflict, check_file_in, ensure_engine, ensure_file_in,
+    planned_file_bytes, validate_runtime_cancellable,
 };
 use gauge_runner::{Event, GraphicsUnavailable, Launch, Server};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
-    fs::{File, OpenOptions},
+    fs::OpenOptions,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard,
@@ -363,10 +363,10 @@ impl Offer {
             let reason = match block {
                 "diskUnknown" => "Gauge couldn’t check free disk space.",
                 "disk" => "There’s no longer enough disk space for this setup.",
-                "gpu" => "There’s too little free graphics memory for this placement.",
+                "gpu" => "There’s too little free GPU memory for this placement.",
                 "gpuUnknown" => "Gauge couldn’t confirm the selected graphics card.",
-                "memory" => "There’s too little free system memory for this model.",
-                "memoryUnknown" => "Gauge couldn’t check free system memory.",
+                "memory" => "There’s too little free RAM for this model.",
+                "memoryUnknown" => "Gauge couldn’t check free RAM.",
                 "runtimeUnavailable" => "No verified llama.cpp build is available for this system.",
                 "repairBlocked" => {
                     "Check permissions on both engine folders in Gauge’s data folder."
@@ -468,6 +468,7 @@ enum Outcome {
 struct Progress {
     status: Mutex<Status>,
     cancelled: AtomicBool,
+    typed: AtomicBool,
 }
 
 impl Progress {
@@ -657,6 +658,20 @@ impl Controller {
             .unwrap_or_default()
     }
 
+    /// Someone is writing. Don't free the model under an unsent message.
+    pub fn typing(&self, session_id: &str) {
+        let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(t) = slot.as_ref() else { return };
+        let mut now = t.progress.lock();
+        if now.job == Some(Job::Chat)
+            && now.stage == Stage::Ready
+            && now.session_id.as_deref() == Some(session_id)
+        {
+            now.idle_warning = false;
+            t.progress.typed.store(true, Ordering::Relaxed);
+        }
+    }
+
     pub fn send(&self, session_id: &str, text: String, reply_id: u32) -> Result<()> {
         ensure!(
             !text.trim().is_empty() && text.chars().count() <= 4000,
@@ -697,7 +712,7 @@ impl Drop for Controller {
     }
 }
 
-pub fn lease(root: &Path) -> Result<File> {
+pub fn lease(root: &Path) -> Result<Held> {
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -707,7 +722,7 @@ pub fn lease(root: &Path) -> Result<File> {
         .context("Cannot open the local test lock.")?;
     lock.try_lock()
         .context("Another Gauge session is using this computer. Stop it first.")?;
-    Ok(lock)
+    Ok(Held::new(lock))
 }
 
 /// Keep the loader's private split names until the last server handle closes.
@@ -1225,6 +1240,9 @@ fn converse(server: &mut Server, p: &Progress, inbox: mpsc::Receiver<String>) ->
                     server.alive(),
                     "The local runtime exited. Memory has been released."
                 );
+                if p.typed.swap(false, Ordering::Relaxed) {
+                    idle = Instant::now();
+                }
                 if p.chat_idle_expired(idle.elapsed()) {
                     return Ok(());
                 }
@@ -1450,7 +1468,7 @@ mod tests {
         let offer = Offer::from_home(&home, Job::Test);
         for (code, words) in [
             ("diskUnknown", "free disk space"),
-            ("memoryUnknown", "free system memory"),
+            ("memoryUnknown", "free RAM"),
             ("repairBlocked", "permissions"),
             ("cpuPackage", "Reinstall Gauge"),
             ("runtimeUnavailable", "verified llama.cpp"),
@@ -1883,6 +1901,12 @@ mod tests {
         assert!(!controller.status().idle_warning);
         assert!(!progress.chat_idle_expired(Duration::from_secs(540)));
         assert!(controller.status().idle_warning);
+        controller.typing("another chat");
+        assert!(controller.status().idle_warning);
+        assert!(!progress.typed.load(Ordering::Relaxed));
+        controller.typing(&id);
+        assert!(!controller.status().idle_warning);
+        assert!(progress.typed.load(Ordering::Relaxed));
         controller.send(&id, "in time".into(), 1).unwrap();
         assert!(!progress.chat_idle_expired(Duration::from_secs(600)));
         assert_eq!(inbox.try_recv().unwrap(), "in time");

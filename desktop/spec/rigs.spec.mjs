@@ -21,7 +21,7 @@ test('published checks keep misses and skips distinct and require a new local of
   assert.equal(await button('preview').count(),0)
   assert.equal(await button('report').count(),5)
   const line = button('report',1)
-  assert.match(await line.innerText(),/52\.9 tokens\/s[\s\S]*100 ms to first token[\s\S]*3 of 5 passed[\s\S]*1 skipped/)
+  assert.match(await line.innerText(),/52\.9 tokens\/s[\s\S]*100 ms to start[\s\S]*3 of 5 passed[\s\S]*1 skipped/)
   await capture('rigs-first-fixture')
   await line.press('Enter')
   assert.equal(await dialog.locator('dd').getByText('Missed',{exact:true}).count(),2)

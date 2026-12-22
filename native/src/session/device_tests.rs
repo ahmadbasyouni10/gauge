@@ -128,7 +128,7 @@ fn the_engine_must_see_room_for_the_model_and_reserve_before_download() -> Resul
         )
         .err()
         .unwrap();
-        assert!(err.to_string().contains("free graphics memory"));
+        assert!(err.to_string().contains("free GPU memory"));
         assert!(!err.is::<GraphicsUnavailable>());
         assert_eq!(p.lock().stage, Stage::Device);
         assert!(!root.join("models").exists());

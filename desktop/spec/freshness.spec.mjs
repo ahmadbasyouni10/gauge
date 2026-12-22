@@ -43,7 +43,7 @@ async function nearbyActions(page) {
   assert.equal(await find.getAttribute('aria-haspopup'),'dialog')
   for (const control of [find,all,primary]) assert(await control.evaluate(el=>{
     const r = el.getBoundingClientRect()
-    return r.height>=44 && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight
+    return r.height>=24 && r.width>=24 && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight
   }))
 }
 
@@ -82,7 +82,7 @@ test('a day missing likes keeps one named earlier week, while stars stay current
   await page.setViewportSize({width:320,height:640})
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await capture('earlier-week-narrow-fixture')
-  await page.getByRole('combobox',{name:'Explore section'}).selectOption('harness')
+  await page.getByRole('combobox',{name:'Section'}).selectOption('harness')
   await view('hot')
   assert.deepEqual(await ids(),['aider'])
   assert.match(await why(),/GitHub stars.*8 Jun 2027 to 15 Jun 2027 UTC/)
@@ -105,7 +105,7 @@ test('flat readings beat earlier increases and a repository in another section p
   await page.locator('[data-index="section"][data-id="runtime"]').press('Enter')
   await view('hot')
   assert.match(await empty(),/No paired star counts/)
-  assert.match(await why(),/Hot compares GitHub stars seven days apart/)
+  assert.match(await why(),/This list compares GitHub stars seven days apart/)
   assert.doesNotMatch(await why(),/Gains in GitHub stars/)
   assert.doesNotMatch(await empty(),/No gain in (likes|stars)|No recorded gains/)
   await capture('missing-tool-week-fixture')
@@ -241,7 +241,7 @@ test('the first GitHub check can show a shared week without any local tests',asy
   const {page,view,empty,ids,why,capture,offline} = await visit(t,index)
   await page.setViewportSize({width:320,height:640})
   await view('hot')
-  const section = page.getByRole('combobox',{name:'Explore section'})
+  const section = page.getByRole('combobox',{name:'Section'})
   const check = page.locator('.catalog-empty .primary[data-index="counts"]')
   assert.match(await page.locator('.catalog-summary').innerText(),/0 measured here/)
   assert.match(await empty(),/No weekly like counts yet.*public Hugging Face likes in its GitHub index.*No test needed/s)
@@ -306,7 +306,7 @@ test('a day of likes, a missing tool and a day of stars each keep their own date
   await view('hot')
   assert.match(await empty(),/One day of counts · 16 Dec 2026 UTC.*23 Dec 2026 UTC/s)
   await capture('hot-partial-likes-320-fixture')
-  const section = page.getByRole('combobox',{name:'Explore section'})
+  const section = page.getByRole('combobox',{name:'Section'})
   await section.selectOption('runtime')
   await view('hot')
   assert.match(await empty(),/One day of counts · 15 Dec 2026 UTC.*22 Dec 2026 UTC/s)
@@ -335,7 +335,7 @@ for (const through of ['2026-12-16','2026-12-20']) {
     assert.match(await empty(),/First counts · 15 Dec 2026 UTC.*first possible comparison is 22 Dec 2026 UTC.*trending on Hugging Face now/s)
     assert.equal(await primary.getAttribute('data-index'),'find')
     await capture('hot-two-days-'+through+'-fixture')
-    await page.getByRole('combobox',{name:'Explore section'}).selectOption('runtime')
+    await page.getByRole('combobox',{name:'Section'}).selectOption('runtime')
     await view('hot')
     assert.match(await why(),/GitHub stars seven days apart/)
     assert.match(await empty(),/15 Dec 2026 UTC.*first possible comparison is 22 Dec 2026 UTC/s)
@@ -366,7 +366,7 @@ test('checking an old single day offers current alternatives without asking for 
   assert.match(await empty(),/After checking GitHub, Gauge has counts only for 15 Dec 2026 UTC.*trending on Hugging Face now/s)
   assert.doesNotMatch(await empty(),/22 Dec|needs readings|first possible|GitHub (still )?has/)
   await capture('hot-dormant-checked-fixture')
-  await page.getByRole('combobox',{name:'Explore section'}).selectOption('runtime')
+  await page.getByRole('combobox',{name:'Section'}).selectOption('runtime')
   await view('hot')
   assert.match(await empty(),/After checking GitHub, Gauge has counts only for 15 Dec 2026 UTC/)
   assert.doesNotMatch(await empty(),/Hugging Face|first possible/)

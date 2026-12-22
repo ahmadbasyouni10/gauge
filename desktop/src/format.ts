@@ -161,11 +161,11 @@ function setupIssue(home: Pick<Home,'setup'|'machine'>): string | null {
     case 'gpu':
     case 'memory': {
       const graphics = s.blocked === 'gpu'
-      const pool = graphics ? 'graphics' : m.unified ? 'shared' : 'system'
+      const pool = graphics ? 'GPU memory' : m.unified ? 'shared memory' : 'RAM'
       const needed = graphics ? s.gpuNeeded + s.reserveGpu : s.ramNeeded + s.reserveRam
       const total = graphics ? gpu?.total : m.ramTotal
       const free = graphics ? gpu?.free : m.ramAvailable
-      const estimate = `Allow about ${size(needed)} of ${pool} memory, including room for other apps.`
+      const estimate = `Allow about ${size(needed)} of ${pool}, including room for other apps.`
       if (total && total < needed) {
         if (size(total) === size(needed)) return `${estimate} Total memory was ${shortfall(needed-total)} short at the last check. Closing apps wouldn’t help. Try a smaller model.`
         const capacity = free == null ? `Gauge could see only ${size(total)}` : `${size(free)} of ${size(total)} was free at the last check`
@@ -177,7 +177,7 @@ function setupIssue(home: Pick<Home,'setup'|'machine'>): string | null {
         : `${size(free)} was free at the last check.`
       return `${estimate} ${reading} Close other apps if needed, then check again.`
     }
-    case 'memoryUnknown': return 'At the last check, Gauge couldn’t read free system memory. Check your system monitor and try again.'
+    case 'memoryUnknown': return 'At the last check, Gauge couldn’t read free RAM. Check your system monitor and try again.'
     case 'disk': {
       const missing = m.diskAvailable == null || m.diskAvailable >= s.diskNeeded ? '' :
         ` The last check was ${shortfall(s.diskNeeded-m.diskAvailable)} short.`
@@ -187,6 +187,7 @@ function setupIssue(home: Pick<Home,'setup'|'machine'>): string | null {
     case 'gpuUnknown': return gpu
       ? 'The last check couldn’t confirm the graphics card was ready for this test. Replies may be slower on your processor.'
       : 'The selected graphics card was unavailable at the last check. Your processor may be slower.'
+    case 'simulation': return 'This is a simulated computer. Tests need the installed app.'
     case 'busy':
     case null: return null
     default: return 'Gauge couldn’t confirm this setup will run. Check the memory and engine in Setup details.'
@@ -197,18 +198,18 @@ export function reason(home: Home, identify = false): string {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
   const name = identify ? s.model.title : 'It'
-  const usage = `${name} should fit in about ${size(s.ramNeeded)} of system memory.`
+  const usage = `${name} should fit in about ${size(s.ramNeeded)} of RAM.`
   if (s.graphicsIssue) return `${usage} Gauge can’t use the graphics card here, so replies may be slower.`
   if (s.bundledCpu) return `${usage} Your processor can run it with the engine included in Gauge.`
   if (m.unified) return `${name} should fit in about ${size(s.ramNeeded)} of shared memory.`
   if (!gpu || !s.layers) {
-    if (!m.gpus.length && identify) return `${name} should run on your processor using about ${size(s.ramNeeded)} of system memory.`
+    if (!m.gpus.length && identify) return `${name} should run on your processor using about ${size(s.ramNeeded)} of RAM.`
     return m.gpus.length ? `${usage} Replies may be slower on your processor.` :
       `${usage} Your processor can do the work without a graphics card.`
   }
-  if (s.layout?.mappedBytes) return `${name} needs about ${size(s.gpuNeeded)} on your ${device(gpu.name)} and ${size(s.ramNeeded)} of system memory, including the lookup table.`
+  if (s.layout?.mappedBytes) return `${name} needs about ${size(s.gpuNeeded)} on your ${device(gpu.name)} and ${size(s.ramNeeded)} of RAM, including the lookup table.`
   if (s.layers <= s.model.layers) return `Your ${device(gpu.name)} can hold part of ${identify ? name : 'the model'}. Replies may be slower when your processor shares the work.`
-  return `${name} should fit on your ${device(gpu.name)} using about ${size(s.gpuNeeded)} of graphics memory.`
+  return `${name} should fit on your ${device(gpu.name)} using about ${size(s.gpuNeeded)} of GPU memory.`
 }
 
 export function transfer(s: Setup): string {

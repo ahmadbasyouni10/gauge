@@ -174,7 +174,7 @@ Next, check engine compatibility before a model transfer, especially when a grap
 - In the [installed Ubuntu app](research/driver.md) the RTX 3060 reported 42 °C while the engine could not find it. Stopped before requesting the 5.3 GiB download. A second click priced the same Qwen3.5 9B on the processor. No weights moved. No test entered history.
 - With the driver library missing altogether, Auto found the installed 2B and CPU engine. The app wrote 35.06 and 31.97 tokens/s in two separate runs. It missed the same instruction both times. A working engine alone earns no passing grade.
 - The [walkthrough](../Inside-Will-It-Cook.html#test/0) follows the device check and the fresh cost check. Review also exposed an unconfirmed layer count reported as a mismatch and simulated fan readings attributed to the driver. Corrected both. Removed duplicated grades, an extra Windows engine download and a retry label that led home.
-- The installed Ubuntu package from `b24270f` opened offline with a fresh profile and reached its first offer in 742 ms on this WSL host. This was an isolated launch with software rendering. The [Windows checks](research/ci.md) now exercise the actual Start menu link separately. A retail PC without developer tools remains a [separate check](NEEDS-AHMAD.md#a-retail-windows-check).
+- The installed Ubuntu package from `b24270f` opened offline with a fresh profile and reached its first offer in 742 ms on this WSL host. This was an isolated launch with software rendering. The [Windows checks](research/ci.md) now exercise the actual Start menu link separately. A retail PC without developer tools remains a [separate check](NEEDS-AHMAD.md#3-try-it-on-a-clean-windows-pc).
 
 Next, let someone find files and tool updates directly from publishers even if the project stops receiving updates. Keep the last successful observation available offline and keep a new listing separate from a local test.
 
@@ -269,7 +269,7 @@ Next, record a short demo that a person can repeat and check the learning page w
 
 ## Follow a real test and its limits · 16 December 2026 UTC
 
-- [Watch the 45-second demo](launch/README.md). The installed Linux app under WSL2 moved the estimated split for two files on the RTX 3060 and ran the 9B only. The 9B wrote 52.7 tokens/s during recording, then returned the wrong word. The [three launch drafts](launch/posts.md) stay drafts.
+- A 45-second demo, since replaced by [the film](launch/README.md). The installed Linux app under WSL2 moved the estimated split for two files on the RTX 3060 and ran the 9B only. The 9B wrote 52.7 tokens/s during recording, then returned the wrong word. The [three launch drafts](launch/posts.md) stay drafts.
 - A [first reader](../Inside-Will-It-Cook.html) working from the HTML added a check for an extra shard to a separate Rust checkout. I ran the focused archive import test there. The guide now distinguishes a shorter pass from a timestamp conflict and follows a failed reply without treating a waiting message as model text.
 - [The same saved result](research/checks.md#copy-an-answer-and-free-memory) survived an offline chat with the new Linux package. Keyboard selection copied the reply only. The test row was unchanged after Stop. [Windows PowerShell 5.1](research/ci.md#the-ordinary-shortcut) launched the installed shortcut under a restricted token in hosted CI. Its first enabled action took 1.821 seconds. This leaves a clean retail machine to verify.
 - [Hugging Face changed a Qwen4 listing](research/listings.md#a-change-during-the-test) six minutes before a live check. Gauge matched the same two reviewed parts. An unrelated documentation page timed out. We tested slower page requests separately from the API and exercised a full [catalog review queue](research/freshness.md#handling-a-review) across a simulated year. No new model download.
@@ -336,3 +336,11 @@ Next, test clock corrections and recovery when a publisher refuses a request. Ve
 - Looking at the real window found a missing list that 728 browser checks had passed. Two sensor reads overlapped. They now run in order.
 
 Next, check the machine view by hand, then every screen on simulated computers.
+
+## A window worth keeping open · 21 and 22 December 2026
+
+- [PR 36](https://github.com/ahmadbasyouni10/gauge/pull/36) added tests for the failures people hit: missing drivers, unreadable sensors, a full disk, an interrupted download, damaged and split files, running out of memory, busy ports, sleep, a crashed engine, a rate-limited source and a forced quit.
+- [PR 37](https://github.com/ahmadbasyouni10/gauge/pull/37) replaced the frame, the colors and every page. Results gained the picks, the speed and memory chart, the token race and the answer grid. Machine draws the card and the memory in 2D, so it no longer uses the GPU it measures.
+- A number audit put a date and a source on every figure. [The gallery](review/) checks that each screen has a picture of every state it can reach.
+- Six reviewers who had never seen Gauge used it as different people or judged its look and wording. [What they got wrong](DECISIONS.md#what-fresh-readers-got-wrong--21-december) lists the changes.
+- The [film](launch/README.md) is rendered from the real interface and saved results.

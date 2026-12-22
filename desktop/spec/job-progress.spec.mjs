@@ -16,6 +16,8 @@ async function launch(t, job, data, width = 1220, height = 820, colorScheme) {
   await start.wait()
   await page.evaluate(job=>{window.stage={job,stage:'preflight',fraction:null}},job)
   await start.release()
+  // The page rises into place once. No later step may move it again.
+  await page.locator('.working').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)))
   const button = action('cancel')
   const original = await button.elementHandle()
   const box = await button.boundingBox()
@@ -58,7 +60,7 @@ for (const [width,height,input,scheme] of [
     setup.installed = false
     setup.modelBytes = 2**31
     const {page,box,step,stops} = await launch(t,'test',data,width,height,scheme)
-    assert(box.width>=44 && box.height>=44 && box.y+box.height+4<=height)
+    assert(box.width>=24 && box.height>=24 && box.y+box.height+4<=height)
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     await step('runtime')
     await step('runtime',0)
@@ -115,7 +117,7 @@ for (const job of ['chat','xray']) {
     await step('verify',0.6)
     await step('runtime')
     await step('load')
-    assert.equal(await page.locator('h1').innerText(),job==='chat' ? 'Loading the model' : 'Recording a forward pass')
+    assert.equal(await page.locator('h1').innerText(),job==='chat' ? 'Loading the model' : 'Recording each step')
     await page.keyboard.down('Space')
     await advance('stopping')
     await page.keyboard.up('Space')

@@ -43,7 +43,7 @@ for (const layers of [null,0,12]) {
     const {page,action,capture,h,next} = await capacity(t,layers)
     const offer = page.locator('.decision')
     assert.equal(await offer.locator('h1').innerText(),h.setup.model.title)
-    assert.match(await offer.locator('.kicker').textContent(),/Exceeds system memory/)
+    assert.match(await offer.locator('.kicker').textContent(),/Exceeds RAM/)
     assert.match(await offer.locator('#offer-reason').innerText(),/^This setup needs about /)
     assert.equal(await action('smaller').innerText(),'Check '+next.model.title)
     assert.match(await offer.locator('#offer-reason').innerText(),/Windows reports 24\.0\sGiB in total\.\s+Qwen3\.5 4B \(Q4_K_M\) should fit/)
@@ -91,7 +91,7 @@ for (const gesture of ['double click','two separate clicks']) {
   test('A smaller suggestion never authorizes a download · '+gesture,async t=>{
     const {page,action} = await capacity(t,0)
     await page.setViewportSize({width:320,height:680})
-    const at = {position:{x:32,y:36}}
+    const at = {position:{x:32,y:33}}
     assert.deepEqual(await gestureHits(action('smaller'),gesture,at),[
       ['smaller',1],['test',gesture==='double click'?2:1],
     ])

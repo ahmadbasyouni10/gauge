@@ -58,6 +58,19 @@ fn fixture(profile: &str) -> Result<Machine> {
             gpu.utilization = Some(28.);
             m.gpus.push(gpu);
         }
+        "intel" => m
+            .gpus
+            .push(device("intel", "Intel Arc", "vulkan", 8 * GIB, 6 * GIB)),
+        "nvidia-8" | "nvidia-24" => {
+            let total = if profile == "nvidia-8" { 8 } else { 24 } * GIB;
+            let mut gpu = device("nvidia", "NVIDIA card", "cuda", total, total - GIB);
+            gpu.temperature = Some(44.);
+            gpu.thermal_limit = Some(90.);
+            gpu.fan = Some(0.);
+            gpu.watts = Some(18.);
+            gpu.utilization = Some(3.);
+            m.gpus.push(gpu);
+        }
         "cpu" => {}
         "low" => {
             m.ram_total = 4 * GIB;
@@ -134,6 +147,9 @@ mod tests {
             "apple-8",
             "apple-128",
             "amd",
+            "intel",
+            "nvidia-8",
+            "nvidia-24",
             "cpu",
             "missing",
             "low",
@@ -217,6 +233,11 @@ mod tests {
             Some("offline")
         );
         assert!(simulate("hot", &opts).unwrap().machine.busy);
+        // Every vendor gets real layer choices, and more memory never means fewer layers.
+        let layers = |name| simulate(name, &opts).unwrap().setup.layers;
+        assert_eq!(simulate("intel", &opts).unwrap().setup.backend, "vulkan");
+        assert!(layers("intel") > 0);
+        assert!(layers("nvidia-8") > 0 && layers("nvidia-24") >= layers("nvidia-8"));
     }
 
     #[test]

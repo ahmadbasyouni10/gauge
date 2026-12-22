@@ -32,7 +32,7 @@ pub(super) fn admit(h: &Home, allow_mapped: bool, working_set_mib: Option<u32>) 
     );
     ensure!(
         s.installed && !s.runtime_id.is_empty() && s.model_bytes + s.runtime_bytes == 0,
-        "Install this model and the pinned runtime before testing."
+        "Test this model on Home first. That installs what Coding needs."
     );
     // Studies and edit requests have no separate local-copy consent.
     ensure!(
@@ -51,7 +51,7 @@ pub(super) fn admit(h: &Home, allow_mapped: bool, working_set_mib: Option<u32>) 
         ensure!(
             m.ram_available
                 .is_some_and(|free| free <= m.ram_total && free >= required),
-            "Free at least {:.1} GiB of system memory for the server and 2 GiB of headroom.",
+            "Free at least {:.1} GiB of RAM for the server and 2 GiB of headroom.",
             required as f64 / (1024 * MIB) as f64
         );
     }
@@ -128,7 +128,7 @@ impl Block {
     pub fn new(m: &Machine, s: &Setup, round: u32) -> Result<Self> {
         let ram = m
             .ram_available
-            .ok_or_else(|| anyhow::anyhow!("No system memory reading."))?;
+            .ok_or_else(|| anyhow::anyhow!("No RAM reading."))?;
         let gpu = s
             .gpu
             .as_deref()
@@ -186,7 +186,7 @@ impl Block {
         self.samples += 1;
         if let Some(ram) = m.ram_available {
             self.min_ram_available = self.min_ram_available.min(ram);
-            ensure!(ram > 256 * MIB, "System memory is nearly exhausted.");
+            ensure!(ram > 256 * MIB, "RAM is nearly exhausted.");
         }
         if let Some(g) = s
             .gpu

@@ -65,13 +65,13 @@ test('a processor alternative names the missed trial before estimating the next 
   const {page,close} = await open(browser,{data})
   t.after(close)
   assert.match(await page.locator('.reason').innerText(),
-    /^Qwen3.5 9B missed 2 checks\. Another model should run on your processor using about [\d.]+\sGiB of system memory\.$/)
+    /^Qwen3.5 9B missed 2 checks\. Another model should run on your processor using about [\d.]+\sGiB of RAM\.$/)
   assert.match(await page.locator('.kicker').innerText(),/Next to test for chat/i)
 })
 
 test('a new download shows the installed alternative, its misses and a single step to review it',async t=>{
   const {page,action,capture,installed,failed} = await review(t)
-  const local = action('record')
+  const local = page.locator('main [data-action=record]')
   assert.match(await local.innerText(),/Qwen3.5 9B · Q4_K_M[\s\S]*Already downloaded · Deep chat test/)
   assert.match(await page.locator('.reason').innerText(),/^Qwen3.5 9B missed 2 checks\. Another model should fit on your/)
   assert.match(await page.locator('.kicker').innerText(),/Q4_K_M/)
@@ -106,7 +106,7 @@ test('a new download shows the installed alternative, its misses and a single st
   assert.equal(await action('test').innerText(),'Test again')
   assert.equal(await action('chat').innerText(),'Try it in chat')
   assert.equal((await page.locator('main').innerText()).split('Follow instructions').length,2)
-  assert.match(await action('record').innerText(),/Deep chat test\s+14 Dec 2026 · 23:57\s+Cooked\s+35 tokens\/s/)
+  assert.match(await page.locator('main [data-action=record]').innerText(),/Deep chat test\s+14 Dec 2026 · 23:57\s+Cooked\s+35 tokens\/s/)
   assert.deepEqual(await starts(page),[])
   await page.setViewportSize({width:1220,height:820})
   await capture('local-review-ready-fixture')

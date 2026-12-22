@@ -61,7 +61,7 @@ test('import refreshes the exact 9B in the current Explore search without a down
   await page.keyboard.press('Escape')
   await summary.filter({hasText:'1 measured'}).waitFor()
   await capture('import-9b-explore')
-  assert.match(await summary.innerText(),/\d+ indexed .*1 measured \(1 imported\)/)
+  assert.match(await summary.innerText(),/\d+ files .*1 measured \(1 imported\)/)
   assert(await action('history').evaluate(el=>el===document.activeElement))
   assert.equal(await search.inputValue(),'9B Q4_K_M')
   const row = page.locator('main [data-index="model"][data-id="q35-9"]')
@@ -78,7 +78,7 @@ test('import refreshes the exact 9B in the current Explore search without a down
   assert(!calls.some(c=>['reserve_refresh','start','open_source'].includes(c.name)))
   await action('home').press('Enter')
   const reason = await page.locator('.decision .reason').innerText()
-  assert.equal(reason.match(/([\d.]+)\sGiB of graphics memory/)[1],estimate)
+  assert.equal(reason.match(/([\d.]+)\sGiB of GPU memory/)[1],estimate)
 })
 
 test('an imported speed never claims a local test on the same hardware',async t=>{
@@ -100,12 +100,12 @@ test('an imported speed never claims a local test on the same hardware',async t=
   await dialog.getByRole('heading',{name:'Imported speed test'}).evaluate(el=>el.scrollIntoView({block:'start'}))
   await capture('import-9b-detail-320')
   await page.keyboard.press('Escape')
-  await page.getByRole('combobox',{name:'Explore section'}).selectOption('runtime')
+  await page.getByRole('combobox',{name:'Section'}).selectOption('runtime')
   const engine = page.locator('[data-index="tool"][data-id="llama-cpp"]')
   assert.match(await engine.innerText(),/Runnable/)
   await capture('import-9b-engines-320')
   await engine.press('Enter')
-  assert.equal(await dialog.locator('.kicker').textContent(),'Runtime · Runnable')
+  assert.equal(await dialog.locator('.kicker').textContent(),'Engine · Runnable')
   await page.keyboard.press('Escape')
   await action('home').press('Enter')
   const evidence = page.locator('main .evidence')
@@ -163,11 +163,11 @@ test('only a local sample or answer check can give llama.cpp a local rating',()=
   assert.equal(measurement(row),'imported')
   assert.equal(status(index,tool),'Runnable')
   for (const r of index.rows) r.setup.runtimeBytes = 1
-  assert.equal(status(index,tool),'Listed')
+  assert.equal(status(index,tool),'')
   Object.assign(row.setup,{runtimeBytes:0,blocked:'runtimeCopy'})
-  assert.equal(status(index,tool),'Listed')
+  assert.equal(status(index,tool),'')
   Object.assign(row.setup,{blocked:null,runtimeId:''})
-  assert.equal(status(index,tool),'Listed')
+  assert.equal(status(index,tool),'')
   for (const key of ['answer','focused','taskRuns']) {
     const mixed = {...row,[key]:key==='taskRuns' ? [checked()] : checked()}
     assert.equal(measurement(mixed),'local')
@@ -442,3 +442,13 @@ for (const next of ['X-ray','a game']) {
     assert.deepEqual(jobs,next==='X-ray' ? ['xray'] : [])
   })
 }
+
+test('the sidebar lists an imported test without leaving Home',async t=>{
+  const {page,action,add,dialog} = await visit(t)
+  await page.locator('#side [data-place=home]').click()
+  const recent = page.locator('.recent-list')
+  assert.equal(await recent.locator('button').count(),0)
+  await add()
+  await dialog.locator('.history').getByText('52.4').waitFor()
+  await recent.locator('button',{hasText:'52.4'}).waitFor({state:'attached'})
+})

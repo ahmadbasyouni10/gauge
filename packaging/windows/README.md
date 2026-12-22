@@ -105,4 +105,4 @@ The 2026-12-15 UTC spike used a disposable Tauri page on one PC. Its console-sub
 
 Windows Application Control blocked some early unsigned probes on this PC. Protection stayed on. The later [MSVC application](../../docs/research/windows-checks.md) installed here and ran real trials. [Windows CI](https://github.com/ahmadbasyouni10/gauge/actions/runs/49505298796) checked the current-user shortcut, the move from the 0.2 installer layout to the 0.3 layout, a downgrade refusal and an installed CPU trial. The previous installer contained the current executables. This checks file ownership across versions. It does not cover old database behavior.
 
-The [retail check](../../docs/NEEDS-AHMAD.md#a-retail-windows-check) still needs a fresh standard-user machine without Git, Node or PowerShell 7. Test missing WebView2 and missing Visual C++ libraries separately.
+The [retail check](../../docs/NEEDS-AHMAD.md#3-try-it-on-a-clean-windows-pc) still needs a fresh standard-user machine without Git, Node or PowerShell 7. Test missing WebView2 and missing Visual C++ libraries separately.

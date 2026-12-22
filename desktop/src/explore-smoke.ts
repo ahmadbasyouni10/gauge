@@ -1,12 +1,11 @@
 import { duration, rate, transfer } from './format.js'
 import { matchesFile } from './matching.js'
 import { grades } from './results.js'
-import { firstAction, inView } from './visibility.js'
+import { firstAction, inView, settled } from './visibility.js'
 import type { Home, Run } from './types.js'
 
 const title = 'Qwen2.5 0.5B'
 const quant = 'Q4_K_M'
-const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
 
 function reveal(el: Element | null) {
   if (el) el.scrollIntoView({block:'center',behavior:'instant'})
@@ -21,17 +20,18 @@ export async function checkSelection(root: HTMLElement) {
   explore.click()
   const file = '.catalog-row[data-index="model"][data-id="q25-05"]'
   if (!await arrived(root,file)) return false
+  await settled()
   const model = pick(file)
   if (!model || !reveal(model) || model.querySelector('strong')?.textContent !== title ||
       model.querySelector('small')?.textContent !== quant) return false
   model.click()
+  await settled()
   const heading = document.querySelector('#sheet[open] #heading')
   const choose = pick('#sheet[open] [data-index="choose"][data-id="q25-05"]')
   if (!inView(heading) || heading.textContent !== title+' '+quant || !choose || !reveal(choose)) return false
   choose.click()
   if (!await arrived(root,'.decision .primary[data-action="test"]:enabled')) return false
-  await frame()
-  await frame()
+  await settled()
   const precision = root.querySelector('.decision .kicker span:last-child')
   return inView(precision) && precision.textContent === quant && root.querySelector('#offer-file')?.textContent === title
 }
@@ -50,8 +50,7 @@ export function trialAction(root: HTMLElement, h: Home, small: boolean) {
 
 export async function checkResult(root: HTMLElement, h: Home, run: Run) {
   await document.fonts.ready
-  await frame()
-  await frame()
+  await settled()
   const v = run.verdict
   const body = root.querySelector('.result-body')
   if (!body || !matchesFile(run,h.setup.model) || run.title !== h.setup.model.title ||
@@ -67,7 +66,7 @@ export async function checkResult(root: HTMLElement, h: Home, run: Run) {
   const negative = v.grade === 'cooked'
   if (!reads(negative ? '.primary[data-action="reset"]' : '.primary[data-action="chat"]',
       negative ? 'Check alternatives' : 'Open chat')) return false
-  if (!reveal(body.querySelector('.pace')) || !reads('.pace div:first-child span','First token') ||
+  if (!reveal(body.querySelector('.pace')) || !reads('.pace div:first-child span','Reply starts after') ||
       !reads('.pace div:first-child strong',duration(run.firstMs)) || !reads('.pace div:last-child span','Writing') ||
       !reads('.pace div:last-child strong',rate(run.decode)+' tokens/s')) return false
   if (!reveal(body.querySelector('.checks-label')) || !reads('.checks-label h2','Answer checks') ||

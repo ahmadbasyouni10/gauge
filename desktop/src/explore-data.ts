@@ -55,9 +55,9 @@ export interface Index {
   coding: Comparison | null
 }
 
-export const sections = { models:'Models', harness:'Harnesses', runtime:'Runtimes', benchmark:'Benchmarks', rigs:'Rigs like yours' }
+export const sections = { models:'Models', harness:'Coding tools', runtime:'Engines', benchmark:'Benchmarks', rigs:'Rigs like yours' }
 export type Section = keyof typeof sections
-export const views = { personal:'For you', top:'Top', hot:'Hot', new:'New', all:'All files' }
+export const views = { personal:'Passed', top:'Fastest', hot:'Popular', new:'New', all:'All files' }
 export type Browse = keyof typeof views
 
 interface Use { label: string, check?: string, level?: Task, inChat?: ChatLevel }
@@ -420,5 +420,5 @@ export function status(index: Index, tool: Tool) {
   if (c && tool.kind === 'harness' && c.report.study.rows.some(p => p.client.id === tool.id)) {
     return 'Measured here'
   }
-  return 'Listed'
+  return ''
 }

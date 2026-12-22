@@ -1,22 +1,20 @@
-.inspector { padding: 16px 0 24px }
+.inspector { padding: 14px 0 24px; animation: rise 280ms var(--ease) }
 .toolbar, .toolbar > div, .origin, .part figcaption, .memory-scale, .split > div, .forecast, .controls, .telemetry {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
 }
-.toolbar > div { min-width: 0; gap: 24px }
 .toolbar > .segments { gap: 4px; flex-shrink: 0 }
-.toolbar h1, .picker { font-size: 26px; font-weight: 620; line-height: 1.3; letter-spacing: -.035em }
-.picker { position: relative; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 44px }
+.toolbar h1, .picker { font-size: 18px; font-weight: 620; line-height: 1.3; letter-spacing: -.022em; min-width: 0 }
+.picker { position: relative; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 36px; padding: 0 8px; margin-left: -8px; border-radius: var(--small) }
 .picker small { color: var(--muted); font: var(--mono); letter-spacing: 0 }
 .picker .icon { color: var(--muted) }
 .picker select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; color: var(--ink); background: var(--canvas); font: var(--body) }
-.picker:hover { color: var(--accent) }
+.picker:hover { background: var(--hover) }
 .picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px }
-.origin { margin: 12px 0; color: var(--accent); font: var(--mono); text-transform: uppercase; letter-spacing: .1em }
-.origin span { color: var(--muted); letter-spacing: normal; text-transform: none }
-.parts { display: grid; gap: var(--gap); align-items: start; padding: 16px 0; border-block: 1px solid var(--line) }
+.origin { margin: 4px 0 12px; color: var(--soft); font-size: 13px }
+.origin span { color: var(--muted) }
+.parts { display: grid; gap: 12px; align-items: stretch }
 .twin { grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr) }
-.single { max-width: 780px; margin: auto }
-.part { min-width: 0 }
+.part { min-width: 0; padding: 14px 16px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--large) }
 @supports (grid-template-rows: subgrid) {
   .inspector[data-live="false"] .twin { row-gap: 0 }
   .inspector[data-live="false"] .twin .part {
@@ -24,22 +22,16 @@
     grid-template-columns: minmax(0,1fr); align-items: start
   }
 }
-.part figcaption { color: var(--muted); font-size: 14px }
-.part figcaption strong { font-weight: 550; font-size: 16px; color: var(--ink); text-align: right; overflow-wrap: anywhere }
-.stage-plate { height: clamp(216px, min(38vh, 28vw), 360px); display: grid; align-items: center; justify-items: center }
+.part figcaption { color: var(--muted); font-size: 13px }
+.part figcaption strong { font-weight: 600; font-size: 14px; color: var(--ink); text-align: right; overflow-wrap: anywhere }
+.stage-plate { height: clamp(216px, min(38vh, 28vw), 360px); margin: 10px -16px 14px; background: radial-gradient(circle at 1px 1px,var(--line) 1px,transparent 1.4px) 0 0/16px 16px; display: grid; align-items: center; justify-items: center }
 .stage-plate .assembly[data-shape="card"], .stage-plate .assembly[data-shape="chip"] { max-width: clamp(410px, 72vh, 680px) }
 .stage-plate .assembly[data-shape="dimm"] { max-width: clamp(310px, 54vh, 516px) }
 .memory-scale { font-size: 14px; color: var(--soft); letter-spacing: -.02em; gap: 8px; align-items: baseline }
 /* Fit “190.0 GiB combined” and “1023 bytes over budget” without moving the usable limit. */
-.inspector[data-live="false"] .memory-scale { display: grid; grid-template-columns: minmax(188px,1.5fr) 1fr minmax(156px,1fr) }
+.inspector[data-live="false"] .memory-scale { display: grid; grid-template-columns: minmax(148px,1.4fr) minmax(max-content,1fr) minmax(max-content,1fr) }
 .available, .usable { min-height: 1.5em }
-[data-over="true"] .chamber::after {
-  content: ""; position: absolute; bottom: var(--budget-mark); left: 0; width: 92%;
-  height: 2px; transform: translateY(50%);
-  background: repeating-linear-gradient(to right, var(--paper) 0 8px, var(--graphite) 8px 12px)
-}
-.amount > span { display: inline-block; min-width: 3.5ch; text-align: right }
-.amount { color: var(--ink); font-size: 20px; font-weight: 550; letter-spacing: -.035em }
+.amount { color: var(--ink); font-size: 18px; font-weight: 620; letter-spacing: -.03em }
 [data-over="true"] .available, [data-fault="true"] { color: var(--fault) }
 .allocation { height: 8px; display: flex; margin: 8px 0; background: var(--raised); overflow: hidden; position: relative; border-radius: var(--small) }
 .allocation i:first-child { background: var(--muted) }
@@ -52,14 +44,14 @@
 .breakdown dd { text-align: left; max-width: none; color: var(--soft); white-space: nowrap }
 .explain, .forecast p, .no-split p, .method { font-size: 13px; color: var(--muted) }
 .explain { max-width: none; min-height: 20px }
-.controls { --forecast-min: 11rem; display: grid; grid-template-columns: minmax(var(--forecast-min), 1fr) minmax(0, 2.6fr) 1fr; gap: 32px; padding-top: 12px; align-items: center }
+.controls { --forecast-min: 11rem; display: grid; grid-template-columns: minmax(var(--forecast-min), 1fr) minmax(0, 2.6fr) 1fr; gap: 32px; margin-top: 12px; padding: 14px 20px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--large) }
 .split, .no-split { grid-area: 1 / 2; min-width: 0 }
 .forecast { display: contents }
 .forecast > div { grid-area: 1 / 1; flex: 1 1 var(--forecast-min) }
 .forecast .primary { grid-area: 1 / 3; justify-self: end }
-.split h2, .no-split h2 { font-size: 16px; font-weight: 550; letter-spacing: -.01em }
+.split h2, .no-split h2 { font-size: 14px }
 .no-split p { margin-top: 8px }
-.rail { position: relative; height: 44px }
+.rail { position: relative; height: 40px }
 #layers { scroll-margin-block: 64px 48px }
 .marks { position: absolute; left: 12px; right: 12px; height: 16px; display: flex; align-items: center; pointer-events: none }
 .marks b { position: absolute; top: 16px; height: 8px; border-inline: 1px solid var(--fault); background: repeating-linear-gradient(125deg, transparent 0 3px, var(--fault) 3px 4px) }
@@ -69,29 +61,29 @@
 .marks i[data-measured="true"] { background: var(--accent); width: 2px }
 .marks i[data-ok="false"] { background: transparent }
 .marks i[data-auto="true"]::before { content: ""; display: block; margin: -8px 0 0 -2px; width: 6px; height: 6px; background: var(--ink); border-radius: 50% }
-.rail input { cursor: ew-resize; margin: 0; padding: 0; appearance: none; position: relative; width: 100%; height: 44px; border-radius: var(--small); touch-action: pan-y }
+.rail input { cursor: ew-resize; margin: 0; padding: 0; appearance: none; position: relative; width: 100%; height: 40px; border-radius: var(--small); touch-action: pan-y }
 .rail input::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(to right,var(--accent) calc(12px + (100% - 24px) * var(--ratio)), var(--line) 0) }
 .rail input::-webkit-slider-thumb {
-  appearance: none; width: 24px; height: 32px; margin-top: -14px;
+  appearance: none; width: 24px; height: 28px; margin-top: -12px;
   border-radius: var(--small); border: 1px solid var(--accent);
   background: linear-gradient(90deg,transparent 44%, var(--on-fill) 44% 55%, transparent 55%) center/100% 16px no-repeat, var(--fill);
   box-shadow: 0 2px 4px var(--veil);
 }
 .rail input:active::-webkit-slider-thumb { background-color: var(--pressed) }
-.ends { margin-top: 12px }
+.ends { margin-top: 6px }
 .ends, #auto { font-size: 13px; color: var(--soft) }
 .ends output { flex: 1; color: var(--ink); text-align: center }
 .forecast { flex: 1; gap: 16px; flex-wrap: wrap }
 .forecast .primary { flex-shrink: 0 }
-.forecast strong { font-size: 26px; letter-spacing: -.04em; line-height: 1.3; display: block }
+.forecast strong { font-size: 22px; letter-spacing: -.035em; line-height: 1.3; display: block }
 .forecast p { margin-top: 4px }
-.method { margin-top: 4px }
+.method { margin: 8px 4px 0 }
 .method summary { width: fit-content; font-size: 13px; font-weight: 440 }
 .method p { margin-bottom: 8px; max-width: 80ch }
 .method-columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,24rem),1fr)); gap: 8px 48px; margin-top: 8px; font-size: 14px; color: var(--soft) }
 .method-columns p { max-width: 60ch }
 .buffers { width: 100%; max-width: 32rem; margin-bottom: 8px; border-collapse: collapse; table-layout: fixed; font-size: 14px; color: var(--soft); font-variant-numeric: tabular-nums }
-.method-columns h3, .buffers caption { text-align: left; font-size: 16px; font-weight: 550; line-height: 1.5; color: var(--ink); padding-bottom: 8px }
+.method-columns h3, .buffers caption { text-align: left; font-size: 14px; font-weight: 600; line-height: 1.5; color: var(--ink); padding-bottom: 6px }
 .buffers th, .buffers td { font-weight: 440; text-align: right; vertical-align: top; padding: 4px 0; overflow-wrap: anywhere }
 .buffers th:first-child { text-align: left; width: 40% }
 .buffers tbody tr { border-top: 1px solid var(--line) }
@@ -100,27 +92,29 @@
 #monitor-status:not(:empty) { color: var(--fault); text-align: right; margin-left: auto }
 #monitor-status[data-checking] { color: var(--soft) }
 #monitor-status[data-checking] + #basis { display: none }
-.telemetry { gap: 32px; margin-top: 24px; flex-wrap: wrap }
+.telemetry { gap: 32px; margin-top: 12px; flex-wrap: wrap }
+.inspector > .telemetry { padding: 14px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--large) }
 .telemetry[hidden], [hidden] { display: none !important }
 .telemetry .no-telemetry { font-size: 14px; color: var(--muted); max-width: none }
 .telemetry[data-empty="true"] > div, .telemetry:not([data-empty="true"]) .no-telemetry { display: none }
-.telemetry > div { display: grid; gap: 4px; flex: 1; font-size: 14px; color: var(--soft) }
-.telemetry strong { display: block; font-size: 26px; color: var(--ink); letter-spacing: -.035em }
+.telemetry > div { display: grid; gap: 4px; flex: 1; font-size: 13px; color: var(--soft) }
+.telemetry strong { display: block; font-size: 20px; color: var(--ink); letter-spacing: -.035em }
 .telemetry strong[data-missing="true"] { font-size: 16px; line-height: 40px; font-weight: 440 }
 .telemetry strong[data-missing="true"] + small { visibility: hidden }
 .telemetry small { font-size: 12px; color: var(--muted) }
 .telemetry[data-slowdown="true"] #threshold { visibility: visible; color: var(--hot) }
 .telemetry[data-warm="true"] #heat { color: var(--hot) }
-.telemetry .signal { min-height: 56px; grid-template-columns: 100px minmax(0,1fr); align-items: center; flex: 2.5; align-self: flex-start }
+.telemetry .signal { min-height: 56px; grid-template-columns: 100px minmax(0,1fr); align-items: start; flex: 2.5; align-self: flex-start }
 .signal > div { display: grid; gap: 4px }
 [data-history="true"] .collecting, [data-history="false"] .signal svg { display: none }
 .signal svg { color: var(--accent); height: 56px; width: 100%; border-bottom: 1px solid var(--line) }
-@media (width < 1220px) {
-  .inspector[data-live="false"] .memory-scale { align-items: start; grid-template-columns: 1fr; gap: 0 }
-  .inspector[data-live="false"] .amount > span { min-width: 0; text-align: left }
+@media (width < 1436px) {
+  .inspector[data-live="false"] .memory-scale { align-items: start; grid-template-columns: repeat(2,minmax(max-content,1fr)); gap: 0 8px }
+  .inspector[data-live="false"] .amount { grid-column: 1 / -1 }
   .forecast strong { font-size: 20px }
 }
-@media (max-width: 980px) {
+@media (max-width: 1000px) {
+  .inspector[data-live="false"] .memory-scale { grid-template-columns: minmax(0,1fr) }
   .part figcaption { display: grid; gap: 4px }
   .part figcaption strong { text-align: left }
   .controls { gap: 16px }
@@ -129,25 +123,23 @@
 }
 @media (max-width: 800px) {
   .inspector { padding-top: 12px }
-  .toolbar { flex-wrap: wrap; row-gap: 12px }
-  .toolbar > div:first-child { gap: 12px }
-  .toolbar h1, .picker { font-size: 20px }
+  .toolbar { flex-wrap: wrap; row-gap: 8px }
   .controls { display: flex; flex-direction: column; gap: 20px }
   .split, .no-split, .forecast { width: 100% }
   .forecast { display: flex }
   .telemetry .signal { flex-basis: 100% }
   .stage-plate { height: min(30vw, 208px) }
   .amount { font-size: 16px }
-  .parts { gap: 24px }
   .single .stage-plate { height: auto; max-width: 420px; margin: auto }
   .memory-scale { flex-direction: column; gap: 0 }
-  .amount > span { text-align: left }
   .explain { min-height: 60px }
   .part figcaption strong { font-size: 14px }
 }
 @media (max-width: 580px) {
   .origin { font-size: 12px; gap: 4px; flex-wrap: wrap; margin-block: 16px 12px }
-  .parts.twin { grid-template-columns: 1fr 1fr; gap: 16px }
+  .parts.twin { grid-template-columns: 1fr 1fr; gap: 8px }
+  .part { padding: 10px 10px 12px }
+  .stage-plate { margin-inline: -10px }
   .memory-scale, .explain { font-size: 12px }
   .part { height: 100% }
   .part figcaption { min-height: 64px; align-content: start }
@@ -166,7 +158,7 @@
   .ends { font-size: 12px }
   .forecast .primary { flex-grow: 1 }
 }
-@media (width < 320px) {
+@media (width < 364px) {
   .twin .breakdown { gap: 8px }
   .twin .breakdown > div { display: block }
   .twin .breakdown dd { text-align: left }
@@ -179,6 +171,9 @@
     .inspector:has(.twin + .controls #layers) {
       display: grid; grid-template-columns: minmax(0,1fr);
       .twin { grid-area: 3 / 1 / span 8; grid-template-rows: subgrid }
+      /* The slider crosses both figures here, so they can’t be separate panels. */
+      .twin .part { padding: 0; background: none; border: 0 }
+      .stage-plate { margin-inline: 0; border-radius: var(--medium) }
       .twin .part { grid-row: 1 / -1 }
       .memory-scale { grid-row: 4 }
       .allocation { grid-row: 5 }
@@ -187,29 +182,32 @@
       .controls { display: contents }
       .split { grid-area: 5 / 1; padding-bottom: 16px }
       .split h2 { line-height: 20px }
+      .rail { margin-top: 6px }
       .forecast { grid-area: 8 / 1; margin-block: 8px }
       #layers {
         --plate: min(32vw,208px);
         scroll-margin-block: calc(var(--plate) + 120px) min(208px, 100vh - var(--plate) - 184px)
       }
-      @media (width < 264px) {
-        --rail-space: 12px;
-        .rail { margin-top: var(--rail-space) }
+      @media (width < 308px) {
+        .split h2 { font-size: 13px }
+        #auto .icon { display: none }
         #layers { --plate: calc(32vw + 28px) }
       }
-      @media (max-height: 420px) {
+      @media (max-height: 464px) {
         .part figcaption { align-self: stretch; align-content: end; gap: 12px }
-        .part figcaption span { order: 1; font-size: 12px; min-height: 2lh; display: grid; align-content: center }
-        .stage-plate { --limit: calc(50vh - 56px - var(--rail-space,0px)); height: min(32vw, var(--limit)) }
+        .part figcaption span { order: 1; font-size: 12px; line-height: 1.25; min-height: 2lh; display: grid; align-content: center }
+        --limit: min(32vw, 50vh - 56px, 100vh - var(--bar) - 170px);
+        .stage-plate { height: var(--limit); margin-block: 4px }
         .stage-plate .assembly { max-width: calc(1.4 * var(--limit)) }
         #auto { scroll-margin-top: 16px }
-        #layers { scroll-margin-block: calc(50vh + 20px) calc(50vh - 88px) }
+        /* Both labels, both drawings, the rail and its ends fit under the title bar at 240 × 270. */
+        #layers { scroll-margin-block: calc(var(--limit) + 70px) 44px }
       }
     }
   }
 }
 @media (forced-colors: active) {
-  .marks, .allocation, [data-over="true"] .chamber::after {
+  .marks, .allocation {
     forced-color-adjust: none;
     --ink: CanvasText; --soft: CanvasText; --raised: Canvas; --muted: GrayText; --accent: Highlight; --fault: CanvasText;
   }

@@ -253,7 +253,7 @@ pub(crate) async fn open_source(app: State<'_, Desktop>, url: String) -> Result<
             && !snapshot.reviewed.contains_link(&url)
             && !index::publisher::contains_link(&db, &url).unwrap_or(false)
         {
-            return Err("The source list changed. Reopen Explore.".into());
+            return Err("The source list changed. Reopen Models.".into());
         }
         open::that_detached(&url)
             .map_err(|_| "Could not open your browser. Copy the link instead.".to_string())

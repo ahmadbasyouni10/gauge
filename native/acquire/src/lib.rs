@@ -41,7 +41,9 @@ impl std::fmt::Display for TransferError {
         f.write_str(match self {
             Self::Interrupted => "Download interrupted. Retry to resume.",
             Self::TimedOut => "The download timed out. Retry to resume.",
-            Self::Corrupt => "SHA-256 mismatch. Retry to download a fresh copy.",
+            Self::Corrupt => {
+                "The download was damaged (SHA-256 mismatch). Try again to get a fresh copy."
+            }
         })
     }
 }
@@ -52,6 +54,37 @@ impl std::error::Error for TransferError {}
 /// same location cannot repair it.
 #[derive(Debug)]
 pub struct ExistingFileMismatch;
+
+/// A locked file. Closing it isn't enough on Unix, where a program that is just
+/// starting can hold a copy of the handle for a moment and keep the lock with it.
+#[derive(Debug)]
+pub struct Held(std::fs::File);
+
+impl Held {
+    /// The caller has already locked the file.
+    pub fn new(locked: std::fs::File) -> Self {
+        Self(locked)
+    }
+}
+
+impl std::ops::Deref for Held {
+    type Target = std::fs::File;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Held {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
 
 impl std::fmt::Display for ExistingFileMismatch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

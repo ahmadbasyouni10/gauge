@@ -93,6 +93,18 @@ fn interruption_then_resume_and_verified_offline_reuse() -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn a_program_starting_elsewhere_cannot_keep_a_finished_download_locked() -> Result<()> {
+    let (_artifact, _root, _dest, part) = fixture();
+    let held = partial(&part)?;
+    // What a new process holds for the instant before it runs its own code.
+    let _copy = held.try_clone()?;
+    drop(held);
+    partial(&part)?;
+    Ok(())
+}
+
 #[test]
 fn a_disk_that_fills_mid_transfer_keeps_a_resumable_part_and_never_a_model() -> Result<()> {
     let (artifact, root, dest, part) = fixture();

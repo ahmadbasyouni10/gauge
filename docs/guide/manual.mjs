@@ -40,7 +40,7 @@ export function manual(excerpt) {
       reject: 'Trusting a model name would mix different quantizations. Searching the entire drive would touch unrelated folders.',
       snippet: excerpt('native/src/library.rs', 'find(|part| part.name.clone(), false)', 'format!("sha256-{}", part.sha256), split))'),
       note: 'For models stored elsewhere, open Setup details and choose a model folder. All pieces of a split model need to be present.',
-      link: ['#explore/0','How Explore checks alternatives']
+      link: ['#explore/0','How Models checks alternatives']
     },
     {
       id: 'plan', label: 'Planner', title: 'Which setup goes first?',
@@ -233,7 +233,7 @@ export function manual(excerpt) {
           text: 'The controller starts a worker thread and returns. The desktop can keep checking progress or request cancellation while the worker runs.',
           snippet: excerpt(session, 'let worker = progress.clone()', 'worker.finish(result)')
         },{
-          text: 'How do we know the installed app reaches a decision? In a fresh profile, the small trial sees the normal recommendation, opens Explore and selects one fixed file. The harness requests CPU placement on the second quote. Only one trial may start. The optional Windows default trial accepts the original CPU choice within a separate download limit.',
+          text: 'How do we know the installed app reaches a decision? In a fresh profile, the small trial sees the normal recommendation, opens Models and selects one fixed file. The harness requests CPU placement on the second quote. Only one trial may start. The optional Windows default trial accepts the original CPU choice within a separate download limit.',
           snippet: excerpt(shell, 'let permitted = if app.smoke == Smoke::Trial', 'if !permitted')
         },{
           text: 'The test reads the visible verdict, speed and each pass or miss in the window. It follows the run ID back to the worker. A second check reads the actual SQLite record and the installed command line output. A model can fail a question and still prove the installer worked, provided the app tells the truth about the failure.',
@@ -561,9 +561,9 @@ export function manual(excerpt) {
       what: 'The desktop requests a snapshot while Home is visible. Only the current recommendation gets the update.',
       why: 'Another screen may have opened while the worker was reading hardware counters. That snapshot would now belong to the wrong view.',
       snippet: excerpt(app, 'async function sampleHome(', 'panel = instrumentPanel(origin)'),
-      note: 'Home and Inspect memory make separate requests. If a game starts, the memory budget fails or Gauge loses the reading, Home withdraws the old offer. A recovery doesn’t authorize a new one.',
+      note: 'Home and Machine make separate requests. If a game starts, the memory budget fails or Gauge loses the reading, Home withdraws the old offer. A recovery doesn’t authorize a new one.',
       deeper:{label:'What changes between readings?',sections:[
-        {text:'At high zoom a shorter decision can put the new reason above the screen. When the person was on the action, keep the explanation and the retry together.',snippet:excerpt(app,'if (sheet.open) withdrawOffer(home,message)','if (top < 0) window.scrollBy')},
+        {text:'At high zoom a shorter decision can put the new reason above the screen. When the person was on the action, keep the explanation and the retry together.',snippet:excerpt(app,'if (sheet.open) withdrawOffer(home,message)','if (above < 0) window.scrollBy')},
         {text:'A saved writing speed may arrive a few seconds later. Gauge updates the measurement for that exact file, leaving the sensor and the reviewed price alone.',snippet:excerpt(app,'function importedSample(', 'sample.innerHTML = evidence(h,false)')},
         {text:'Home estimates how much a setup needs. The meter shows current use. On Windows the loader can briefly need extra space, so the warning can change while the test button stays focused.',snippet:excerpt(app,'const warning = loadWarning(snapshot,machine)','panel.pause(!!paused)')},
         {text:'Find exactly one matching card. Then compare the same visible device details as the first reading. Free space can change between samples.',snippet:excerpt('desktop/src/format.ts','export function findGpu(', 'origin.unified === machine.unified')},
@@ -575,15 +575,15 @@ export function manual(excerpt) {
       id: 'screen', title: 'Show a number or a reason',
       what: 'The instrument formats the selected GPU’s temperature for reading. The underlying snapshot retains its original precision.',
       why: 'The missing state stays visible. A made-up zero would suggest a perfectly cold card.',
-      snippet: excerpt(instrument, 'if (temp) temp.textContent =', 'meter.update({total, used, sensor: gpu})'),
+      snippet: excerpt(instrument, "write('degrees'", "write('power'"),
       note: 'The display is only as fresh as the timestamp on that sample.'
     },
     {
-      id: 'screen', title: 'What makes the copper heat up?',
-      what: 'The measured temperature sets the color and the rate of bubbles. When the driver reports a slowdown threshold, getting closer to it makes the signal stronger.',
+      id: 'screen', title: 'What makes the part glow?',
+      what: 'The measured temperature warms the vents and slots. Bubbles follow GPU use. When the driver reports a slowdown threshold, getting closer to it makes the signal stronger.',
       why: 'If the threshold is missing, the scale stays at half strength or below. A missing temperature removes the heat effect entirely.',
       snippet: excerpt(meter, 'export function warmth(', 'return clamp(1 - (limit'),
-      note: 'Bubbles illustrate heat. A hot reading alone cannot establish that a GPU reduced its clocks.',
+      note: 'A hot reading alone cannot establish that a GPU reduced its clocks.',
       link: ['#machine/0','Follow the memory slider']
     }
   ]

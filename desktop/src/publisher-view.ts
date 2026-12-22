@@ -229,12 +229,12 @@ function processorMemory(listing: Listing, report: Publication, query: Lookup, d
   const required = (file: FileSet) => bytes(file)+cache+m.workspaceBytes
   const fit = budget==null ? null : listing.files.filter(f=>required(f)<=budget).length
   const heading = fit==null ? 'Estimated memory use' :
-    single ? (fit ? 'This file may fit in memory' : 'This file exceeds the memory budget') :
-    fit===0 ? 'No files fit this memory budget' :
+    single ? (fit ? 'This file may fit in memory' : 'This file needs more memory than you have free') :
+    fit===0 ? 'No files fit in the memory you have free' :
     fit===listing.files.length ? `${fit} files may fit in memory, one at a time` : `${fit} of ${listing.files.length} may fit in memory`
-  const pool = unified ? 'shared' : 'system'
+  const pool = unified ? 'shared memory' : 'RAM'
   const room = budget==null ? 'Available memory is unknown, so Gauge can’t check fit.' :
-    `${memorySize(budget)} of ${pool} memory left after allowing for other apps.`
+    `${memorySize(budget)} of ${pool} left after allowing for other apps.`
   const capped = context<data.choices.context ? ' (model limit)' : ''
   const reading: [string,string][] = budget==null || reserve==null ? [] :
     [['Set aside for apps',memorySize(reserve)],['Memory read',publisherTime(at)]]
@@ -314,9 +314,9 @@ function listingLimit(ordered:FileRow[], {machine}:Index, hasMemoryCheck:boolean
       <p>${size} needs ${amount(required)}. Only ${amount(diskAvailable)} is available.${rounded} Free up space to save it.</p>${date}`
   }
   if (!hasMemoryCheck && ramTotal>0 && ramTotal<required && fileSize(ramTotal)!==fileSize(required)) {
-    const pool = unified ? 'shared' : 'system'
-    return `<h3>${ordered.length===1?'This copy':'Smallest copy'} exceeds ${pool} memory</h3>
-      <p>${amount(required)} on disk. This computer reports ${amount(ramTotal)} of ${pool} memory in total.
+    const pool = unified ? 'shared memory' : 'RAM'
+    return `<h3>${ordered.length===1?'This copy':'Smallest copy'} is larger than your ${pool}</h3>
+      <p>${amount(required)} on disk. This computer reports ${amount(ramTotal)} of ${pool} in total.
       Gauge can’t confirm how much of the file would need to stay in memory.</p>${date}`
   }
 }

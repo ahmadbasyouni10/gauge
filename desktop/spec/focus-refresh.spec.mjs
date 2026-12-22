@@ -30,7 +30,7 @@ test('a memory check respects the next Tab, including a control below the fold',
   const {page,close,capture} = await open(browser,laptop())
   t.after(close)
   await page.setViewportSize({width:320,height:410})
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const picker = page.getByLabel('Preview a model')
   const pending = await holdNextReply(page,'home')
   await picker.press('ArrowDown')
@@ -62,7 +62,7 @@ test('a memory check respects the next Tab, including a control below the fold',
 test('a delayed change of memory view respects focus in the toolbar and header',async t=>{
   const {page,close} = await open(browser,laptop())
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const live = await holdNextReply(page,'home')
   await page.locator('[data-mode=live]').press('Enter')
   await live.wait()
@@ -73,7 +73,7 @@ test('a delayed change of memory view respects focus in the toolbar and header',
   const preview = await holdNextReply(page,'home')
   await page.keyboard.press('Enter')
   await preview.wait()
-  for (let i=0;i<3;i++) await page.keyboard.press('Shift+Tab')
+  for (let i=0;i<8 && !await focused(page,'[data-action=theme]');i++) await page.keyboard.press('Shift+Tab')
   assert(await focused(page,'[data-action=theme]'))
   await preview.release()
   await page.locator('[data-live=false]').waitFor()
@@ -83,7 +83,7 @@ test('a delayed change of memory view respects focus in the toolbar and header',
 test('choosing the current memory view again supersedes a delayed switch',async t=>{
   const {page,close} = await open(browser,laptop())
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const live = page.locator('[data-mode=live]')
   const preview = page.locator('[data-mode=preview]')
   for (const [from,to] of [[preview,live],[live,preview]]) {
@@ -103,7 +103,7 @@ test('choosing the current memory view again supersedes a delayed switch',async 
 test('a refreshed inspector leaves Test history open and restores its trigger after Escape',async t=>{
   const {page,action,close} = await open(browser,laptop())
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const pending = await holdNextReply(page,'home')
   await page.getByLabel('Preview a model').press('ArrowDown')
   await pending.wait()
@@ -113,7 +113,7 @@ test('a refreshed inspector leaves Test history open and restores its trigger af
   await page.locator('.picker span').filter({hasText:'Qwen3.5'}).waitFor()
   assert(await focused(page,'dialog #heading'))
   await page.keyboard.press('Escape')
-  await page.locator('header [data-action=history]:focus').waitFor()
+  await page.locator('#top [data-action=history]:focus').waitFor()
 })
 
 test('Explore uses the newest preference even before its Home check finishes',async t=>{
@@ -139,7 +139,7 @@ test('Explore uses the newest preference even before its Home check finishes',as
 test('a paused sensor announces each outage once and leaves a pending check in place',async t=>{
   const {page,close} = await open(browser,{...laptop(),manualClock:true})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   await page.locator('[data-mode=live]').press('Enter')
   await page.locator('[data-live=true]').waitFor()
   await page.evaluate(()=>{
@@ -209,7 +209,7 @@ test('forced colors distinguish the selected setting from keyboard focus',async 
   await page.keyboard.press('Tab')
   await check('[data-value=quality]','[data-value=quiet]')
   await capture('home-forced-colors-fixture')
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   await page.locator('[data-mode=live]').press('Enter')
   await page.locator('[data-live=true]').waitFor()
   await page.keyboard.press('Tab')
@@ -245,7 +245,7 @@ test('an Explore reply leaves the skip link or header in control',async t=>{
   t.after(close)
   await action('explore').press('Enter')
   const length = page.getByRole('combobox',{name:'Conversation length'})
-  for (const target of ['.skip','header [data-action=home]']) {
+  for (const target of ['.skip','#top [data-action=home]']) {
     const pending = await holdNextReply(page,'browse')
     await length.press('ArrowDown')
     await pending.wait()

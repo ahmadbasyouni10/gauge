@@ -1,4 +1,5 @@
-import { checkList, grades, totals } from './results.js'
+import { answerCells, checkList, grades, totals } from './results.js'
+import { logo } from './logos.js'
 import { changes, chatLevels, estimate, importedSettings, isChat, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
 import { allowance, blocked, device, duration, esc, expertRequest, fileSize, graphicsDetail, number, placementNote, rate, size, testDevice, time, writing } from './format.js'
@@ -53,7 +54,7 @@ export function levels(h: Home) {
 }
 
 function placementPlan({setup:s,machine:m}: Home) {
-  if (!s.layers) return m.unified ? 'The processor uses shared memory for the whole model.' : 'The estimate uses system memory only.'
+  if (!s.layers) return m.unified ? 'The processor uses shared memory for the whole model.' : 'The estimate uses RAM only.'
   const count = s.layers - 1
   const blocks = count === s.model.layers ? `all ${count} blocks` :
     count === 1 ? 'the last block' : `the last ${count} of ${s.model.layers} blocks`
@@ -79,7 +80,7 @@ export function details(h: Home) {
     ${writingComparison(h)}
     ${rows([
       ['Planned device', destination], ['Model file', model.quant + ' · ' + fileSize(model.files.reduce((n, f) => n + f.bytes, 0))],
-      ['Runtime', 'llama.cpp · ' + engine], ['Chat', 'Built into Gauge'],
+      ['Engine', 'llama.cpp · ' + engine], ['Chat', 'Built into Gauge'],
       ['Conversation limit', number(s.context) + ' tokens'], ['Cache format', s.cache.toUpperCase()],
       ['Processor threads', String(s.threads)],
     ])}
@@ -88,9 +89,9 @@ export function details(h: Home) {
     <details><summary id="setup-estimate">How we estimated this</summary><p>${esc(duration.basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
     <h3>Memory and disk space</h3><p>Estimated for ${number(s.context)} tokens. ${s.gpuNeeded?esc(placementNote(s)):''} ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
     ${rows([
-      ...(s.gpuNeeded ? [['Graphics memory', size(s.gpuNeeded)] as [string,string]] : []),
-      [h.machine.unified ? 'Shared memory' : 'System memory for processing', size(s.ramNeeded)],
-      ...(s.loadingRam ? [['System memory with file cached', size(s.loadingRam)+' total']] as [string,string][] : []),
+      ...(s.gpuNeeded ? [['GPU memory', size(s.gpuNeeded)] as [string,string]] : []),
+      [h.machine.unified ? 'Shared memory' : 'RAM while running', size(s.ramNeeded)],
+      ...(s.loadingRam ? [['RAM with the file loaded', size(s.loadingRam)+' total']] as [string,string][] : []),
       ['Additional disk space', space], ['Maximum download', !s.runtimeId ? 'Unknown' : transfer ? allowance(transfer) : 'None'],
       ...(s.localCopyBytes ? [['Temporary local copy',fileSize(s.localCopyBytes)]] as [string,string][] : []),
     ])}
@@ -98,7 +99,7 @@ export function details(h: Home) {
     ${s.localCopyBytes ? '<p>The loader needs the parts together under different names. Gauge copies them from your cache for each session and clears the copy when it stops.</p>' : ''}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
     ${s.bundledCpu && s.runtimeId ? `<details><summary id="setup-runtime">CPU engine fingerprint</summary><p class="hash">${esc(s.runtimeId)}</p></details>` : ''}
-    ${s.installed && !s.bundledCpu && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `<h3>Inside a forward pass</h3>
+    ${s.installed && !s.bundledCpu && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `<h3>See the model work, step by step</h3>
       <p id="xray-note">Reload the model to trace a short prompt and one token. X-ray doesn’t time or save the run.</p>
       <button class="link" data-action="xray" aria-describedby="xray-note">Run X-ray ${icon('next')}</button>` : ''}
     <h3>Already have model files?</h3>
@@ -125,6 +126,11 @@ export function importedTest(r: Run, source = '') {
     <p>This test didn’t check answers.</p>`
 }
 
+function headline(r: Run) {
+  return `<div class="record-head">${logo(r.title,'l')}
+    <div><strong>${rate(r.decode)}</strong> tokens/s<p>${r.verdict ? grades[r.verdict.grade]+' · '+totals(r) : 'Speed only'}</p></div>${answerCells(r)}</div>`
+}
+
 export function record(r: Run, comparison?: Home, canReview = false, onHome = false) {
   const compare = comparison?.setup.runtimeId ? changes(comparison.setup, r, comparison.machine) : []
   const observed = memoryObservation(r)
@@ -136,14 +142,15 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
       <button class="back link" data-action="history" data-id="${esc(r.id)}">${icon('back')}All tests</button>
       ${r.hasTrace ? `<button class="link" data-action="replay" data-id="${esc(r.id)}">${icon('play')}Replay test</button>` : ''}
     </div>
-    ${canReview ? `<button class="link" data-action="review" data-id="${esc(r.id)}">${current ? 'Recheck fit on Home' : 'Choose this file on Home'} ${icon('next')}</button>
+    ${headline(r)}
+    ${canReview ? `<button class="secondary" data-action="review" data-id="${esc(r.id)}">${current ? 'Recheck fit on Home' : 'Choose this file on Home'} ${icon('next')}</button>
       ${current ? '' : '<p>Gauge will check the fit and download size again before you decide.</p>'}` : ''}
     ${imported ? importedTest(r,source) : `<p>Measured <time>${time(r.at)}</time>${source ? (r.backend === 'cpu' ? '<br>' : ' · ')+esc(source) : ''}</p>
     <h3>${r.checkLevel ? tests[r.checkLevel].title+' answer checks' : 'Correctness'}</h3>
     ${r.verdict ? `<p>${grades[r.verdict.grade]} · ${totals(r)}${r.checkMs == null ? '' : ' in '+duration(r.checkMs)}.</p>` : ''}
     ${checkList(r)}`}
     ${r.checkLevel ? `<details><summary>How the verdict works</summary>
-      <p>Cooking requires every check in this test, at least 15 tokens/s and a first token within two seconds.</p>
+      <p>Cooking requires every check in this test, at least 15 tokens/s and a reply that starts within two seconds.</p>
       <p>Simmering means the answers passed but the reply was slower or startup timing is missing. A failed check or a speed below 3 tokens/s means Cooked. A short writing sample or an unexpected layer split can leave the test ungraded.</p>
       <p>The test uses temperature 0, seed 123 and no prompt reuse. Chat uses temperature 0.3, reuses the conversation and writes up to 768 tokens per reply.</p>
       <p>${isChat(r.checkLevel) ? 'These are small chat tasks. They don’t measure coding skill.' :
@@ -151,13 +158,13 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
       </details>` : ''}
     <div class="record-actions timing">
       <h3>Timing</h3>
-      ${r.checkLevel && r.environment ? `<button class="link" data-action="conditions" data-id="${esc(r.id)}">Compare open apps ${icon('next')}</button>` : ''}
+      ${r.checkLevel && r.environment ? `<button class="link" data-action="conditions" data-id="${esc(r.id)}">How open apps affect speed ${icon('next')}</button>` : ''}
     </div>
     <p>${sampleWarning(r) ?? `At the measured rate, writing 500 tokens would take about ${writing(r)} after startup.`}</p>
     ${rows([
       ...(imported ? [] : [['Method', r.method] as [string,string]]),
       ['Writing', rate(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],
-      ['First token', duration(r.firstMs)], ['Model load', duration(r.loadMs)],
+      ['Reply starts after', duration(r.firstMs)], ['Model load', duration(r.loadMs)],
       ['Prior tokens', number(r.depth)], ['Input / output', number(r.prompt) + ' / ' + number(r.output) + ' tokens'],
       ['Repetitions', String(r.repeats)], ...(r.elapsedMs ? [['Total without download', duration(r.elapsedMs)] as [string,string]] : []), [r.method === 'llama-server · writing v1' ? 'GPU after writing' : 'GPU temperature', r.temperature === null ? 'Not recorded' : number(r.temperature) + ' °C'],
     ])}

@@ -28,7 +28,7 @@ async function source(file) {
   const {machine, projection, setup} = home ?? {}
   check(Number.isSafeInteger(machine?.at) && machine.at > 0 && setup?.model?.id &&
     Array.isArray(projection?.points) && Array.isArray(home.history), 'Expected a dated gauge recommend capture.')
-  check(!machine.unified && projection.points.length > 1, 'Use a model with a separate graphics memory pool.')
+  check(!machine.unified && projection.points.length > 1, 'Use a model with a separate GPU memory pool.')
   check(!machine.busy, 'The captured reading reports a busy machine. Capture again after the workload ends.')
   return {home, digest: createHash('sha256').update(raw).digest('hex')}
 }
@@ -53,7 +53,7 @@ function tuning(text) {
 async function prepare(page, light, values) {
   await page.setViewportSize(viewport)
   if (light) await page.locator('[data-action="theme"]').click()
-  await page.locator('button[data-action="machine"]').click()
+  await page.locator('#side [data-place=machine]').click()
   await page.locator('#layers').waitFor()
   await page.bringToFront()
   if (Object.keys(values).length) {
@@ -79,13 +79,8 @@ async function prepare(page, light, values) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) throw new Error('Motion is disabled.')
     if (/([A-Z]:\\|\/(Users|home)\/|@\S+\.\w+)/i.test(document.body.innerText))
       throw new Error('Check the displayed hardware labels for personal information.')
-    const canvases = [...document.querySelectorAll('.medium')]
-    const renderers = canvases.map(canvas => {
-      if (canvas.dataset.renderer !== 'webgl2') return {api: canvas.dataset.renderer}
-      const gl = canvas.getContext('webgl2')
-      const info = gl?.getExtension('WEBGL_debug_renderer_info')
-      return {api: 'webgl2', device: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null}
-    })
+    const canvases = [...document.querySelectorAll('.assembly canvas')]
+    const renderers = canvases.map(canvas => ({api: canvas.getContext('2d') ? '2d' : null}))
     const stats = window.motionStats = {hidden: false, contextLost: false, input: [], stalls: []}
     // Observe the main thread without recording script URLs or call sites.
     for (const type of ['longtask', 'long-animation-frame']) {
@@ -98,7 +93,7 @@ async function prepare(page, light, values) {
       }).observe({type})
     }
     document.addEventListener('visibilitychange', () => { stats.hidden ||= document.hidden })
-    for (const canvas of canvases) canvas.addEventListener('webglcontextlost', () => { stats.contextLost = true })
+    for (const canvas of canvases) canvas.addEventListener('contextlost', () => { stats.contextLost = true })
     slider.addEventListener('input', event => {
       if (event.isTrusted) stats.input.push([performance.now(), slider.valueAsNumber])
     })

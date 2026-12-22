@@ -65,8 +65,8 @@ for (const [route,job,label] of [
       const before = await launches(page)
       // The center of Check alternatives becomes Download & test, or Open
       // chat when the result has been scrolled. The review link becomes Test again.
-      if (job==='chat') await page.evaluate(()=>window.scrollBy(0,126))
-      const at = fromResult ? {} : {position:{x:28,y:10}}
+      if (fromResult) await page.evaluate(y=>window.scrollBy(0,y),job==='chat' ? 126 : 24)
+      const at = {position:{x:28,y:job==='chat' ? 18 : fromResult ? 6 : 10}}
       assert.deepEqual(await gestureHits(trigger,gesture,at),[
         [route,1],[job,gesture==='double click' ? 2 : 1],
       ])
@@ -77,7 +77,7 @@ for (const [route,job,label] of [
         await target.press('Enter')
       } else {
         await page.waitForTimeout(750)
-        await target.click(fromResult ? {} : {position:{x:28,y:34}})
+        await target.click(fromResult ? {} : {position:{x:28,y:20}})
       }
       const next = fromResult ? alternative.setup : saved
       assert.deepEqual(await launches(page),[...before,[job,next.model.id,next.modelBytes,0]])
@@ -91,11 +91,11 @@ for (const gesture of ['double click','two separate clicks']) {
   test(`opening the index details cannot enable daily GitHub access · ${gesture}`,async t=>{
     const {page,action,close} = await open(browser,{index:indexFixture()})
     t.after(close)
-    await page.setViewportSize({width:320,height:420})
+    await page.setViewportSize({width:320,height:370})
     await action('explore').press('Enter')
     await page.locator('select[data-filter=section]').selectOption('runtime')
     await page.locator('[data-index=view][data-id=hot]').press('Enter')
-    await page.evaluate(()=>window.scrollTo(0,165))
+    await page.evaluate(()=>window.scrollTo(0,190))
     const trigger = page.locator('[data-index=counts]')
     const at = gesture==='double click' ? {} : {position:{x:10,y:24}}
     assert.deepEqual(await gestureHits(trigger,gesture,at),[['counts',1],['checkbox',gesture==='double click'?2:1]])
@@ -121,7 +121,7 @@ for (const [from,to] of [['sizes','refresh'],['sizes','latest'],['back','project
     test(`${from} cannot authorize a publisher ${to} under the pointer · ${gesture}`,async t=>{
       const {page,action,close} = await open(browser,{index:indexFixture()})
       t.after(close)
-      await page.setViewportSize({width:320,height:to==='latest' ? 574 : from==='sizes' ? 480 : 420})
+      await page.setViewportSize({width:320,height:from==='sizes' ? 480 : from==='find-terms' ? 344 : 420})
       await page.evaluate(sample=>{
         const bridge=window.__TAURI__.core
         const invoke=bridge.invoke
@@ -165,16 +165,17 @@ for (const [from,to] of [['sizes','refresh'],['sizes','latest'],['back','project
       } else if (from==='find-terms') {
         await page.getByRole('searchbox').fill('unlisted model')
         trigger=page.locator('[data-index=find-terms]')
-        await trigger.evaluate(el=>window.scrollBy(0,el.getBoundingClientRect().top-240))
+        await trigger.evaluate(el=>window.scrollBy(0,el.getBoundingClientRect().top-207))
         target=dialog.getByRole('checkbox')
       } else {
         trigger=find
+        await page.evaluate(()=>window.scrollTo(0,30))
         target=dialog.locator('button[type=submit]')
         query={kind:'trending'}
       }
       const before=await online()
       if (from==='switch') before.push({kind:'recent'})
-      const at=from==='sizes' ? {position:{x:60,y:22}}
+      const at=from==='sizes' ? {position:{x:60,y:to==='refresh' ? 4 : 22}}
         : to==='checkbox' && gesture==='two separate clicks' ? {position:{x:9,y:24}} : {}
       assert.deepEqual(await gestureHits(trigger,gesture,at),[[from,1],[to,gesture==='double click'?2:1]])
       assert.deepEqual(await online(),before)

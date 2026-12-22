@@ -61,12 +61,12 @@ function observed(data: Index, row: Entry, answer: Run | null, explained: Run | 
   const heading = `<h3>${title} on this computer</h3>`
   if (!r) return heading+'<p>No local writing sample for this file.</p>'
   if (importedSpeed(r)) return `${importedTest(r)}
-    ${rows([['Writing',`${rate(r.decode)} tokens/s`],['First token',duration(r.firstMs)],...measuredDevices(r)])}
+    ${rows([['Writing',`${rate(r.decode)} tokens/s`],['Reply starts after',duration(r.firstMs)],...measuredDevices(r)])}
     <p>${esc(testConditions(data,row,r))}</p>`
   const memory = !changes(setup,r).length && memoryObservation(r)
   const notes = explained?.id===r.id ? '' : testConditions(data,row,r)
   return `${heading}<p>Measured here on ${time(r.at)}. ${esc(notes)}</p>
-    ${rows([['Writing',`${rate(r.decode)} tokens/s`],['First token',duration(r.firstMs)],
+    ${rows([['Writing',`${rate(r.decode)} tokens/s`],['Reply starts after',duration(r.firstMs)],
       ...(answer?.elapsedMs ? [['Whole test',duration(answer.elapsedMs)] as [string,string]] : [])])}
     ${memory ? `<p>${esc(memory)}</p>` : ''}
     ${answer?.verdict ? `<p><b>${grades[answer.verdict.grade]}</b> · ${totals(answer)}</p>
@@ -142,7 +142,7 @@ function speedNote(data: Index, row: Entry, trial: Run | null) {
     <p>${source} · <time class="file-measure">${time(sample.at)}</time>. ${limit} ${driver}</p>`
 }
 
-const poolLabels = {GPU:'Graphics',RAM:'System',shared:'Shared'}
+const poolLabels = {GPU:'GPU memory',RAM:'RAM',shared:'Shared memory'}
 
 type Budget = ReturnType<typeof memoryBudget>
 
@@ -155,7 +155,7 @@ function fitFinding({machine}: Index, {setup:s}: Entry, {pools,host}: Budget) {
 
   // Windows can release cached file pages. A high loading estimate
   // warrants a warning even when the model fits while running.
-  const loading = `Loading may temporarily use ${memorySize(s.loadingRam)} of system memory`
+  const loading = `Loading may temporarily use ${memorySize(s.loadingRam)} of RAM`
   if (s.loadingRam<=host.room) return `It should fit. ${loading}, within the space left after the reserve for other apps.`
   if (machine.ramAvailable!=null && s.loadingRam<=machine.ramAvailable)
     return `It should fit while running. After reserving space for other apps, ${memorySize(host.room)} is available. ${loading} and dip into that reserve. Windows can release cached file pages.`
@@ -168,11 +168,11 @@ function fit(data: Index, row: Entry, budget: Budget) {
   const {pools,mark} = budget
   const rounded = (s.blocked==='memory' || s.blocked==='gpu') && !!mark.short && mark.room!==null &&
     memorySize(mark.need)===memorySize(mark.room)
-  const answer = rounded ? `The ${poolLabels[mark.pool].toLowerCase()} figures match only after rounding.` : fitFinding(data,row,budget)
+  const answer = rounded ? `The ${poolLabels[mark.pool].replace('Shared','shared')} figures match only after rounding.` : fitFinding(data,row,budget)
   return `<h3>Will it fit?</h3>
     <p>${esc(answer)}</p>
     <table class="file-memory" aria-label="Estimated memory use">
-      <thead><tr><th scope="col">Memory</th><th scope="col">To run</th><th scope="col">Available</th></tr></thead>
+      <thead><tr><th scope="col">Memory</th><th scope="col">Estimated need</th><th scope="col">Available</th></tr></thead>
       <tbody>${pools.map(({pool,need,room,short})=>{
         const available = room===null ? 'Unknown' : memorySize(room)
         const tight = room!==null && room-need<gib/10
@@ -195,7 +195,7 @@ export function fileSheet(data: Index, row: Entry, origin?: 'files'|'index') {
   const {pool,short,tooSmall} = budget.mark
   // A small shortfall can round the required and free amounts to the same number.
   const problem = (s.blocked==='memory' || s.blocked==='gpu') && short && short<gib/10
-    ? `${poolLabels[pool]} memory is short by less than 0.1\u00a0GiB after the reserve. ${tooSmall?'Try a smaller model.':'Close other apps and check again.'}`
+    ? `${poolLabels[pool]} is short by less than 0.1\u00a0GiB after the reserve. ${tooSmall?'Try a smaller model.':'Close other apps and check again.'}`
     : blocked({machine,setup:s})
   const level = reviewLevel(data,row)
   const trial = trialFor(row,level)
@@ -223,7 +223,7 @@ export function fileSheet(data: Index, row: Entry, origin?: 'files'|'index') {
     : check ? '' : writing && chat ? `<p>${esc(summary(chat))} <time>${time(chat.at)}</time></p>`
     : `<p>${esc(family.purpose)}</p>`
   const caution = tooSlow(row,trial) || (check ? focused : chat)?.verdict?.reason === 'failed'
-  const action = check ? 'Review test on Home' : caution ? `Review a ${test.title} retest` : 'Check fit on Home'
+  const action = check ? 'Review test on Home' : caution ? `Set up the ${test.title} test again` : 'Check fit on Home'
   const processor = graphicsBlocked(s.blocked)
   const memory = fit(data,row,budget)
   const warnFirst = !problem && s.loadingRam!=null && machine.ramAvailable!=null && s.loadingRam>machine.ramAvailable
@@ -237,7 +237,7 @@ export function fileSheet(data: Index, row: Entry, origin?: 'files'|'index') {
     ${problem ? `<p class="obstacle">${esc(s.blocked==='modelCopy' ? 'Gauge can’t use these files. Choose another copy on Home.' : problem)}</p>
     ${!machine.busy && (processor||s.blocked==='modelCopy'||s.blocked==='runtimeCopy') ? `<div class="actions"><button class="primary" data-index="choose" data-id="${esc(m.id)}">${processor ? 'Check processor instead' : 'Review on Home'} ${icon('next')}</button></div>` : ''}` :
     `<div class="actions"><button class="${caution?'secondary':'primary'}" data-index="choose" data-id="${esc(m.id)}">${action} ${icon('next')}</button></div>
-      <p>${offer} · <span class="file-measure">${cost.short}</span>${s.modelBytes+s.runtimeBytes ? ' after download' : ''}.${check ? '' : ' You’ll see a fresh estimate before testing.'}</p>`}
+      <p>${offer} · <span class="file-measure" data-tip="${esc(cost.basis)}">${cost.short}</span>${s.modelBytes+s.runtimeBytes ? ' after download' : ''}.${check ? '' : ' You’ll see a fresh estimate before testing.'}</p>`}
     ${warnFirst ? '' : memory}
     ${s.layout?.mappedBytes ? `<p>${esc(placementNote(s))}</p>` : ''}
     ${focused ? observed(data,row,focused,stale,test.title)+single : ''}
@@ -260,7 +260,7 @@ export function fileSheet(data: Index, row: Entry, origin?: 'files'|'index') {
     ${sources(familyLinks)}`,m.quant)
 }
 
-const toolKind = {harness:'Harness',runtime:'Runtime',bundle:'Bundle',benchmark:'Benchmark'}
+const toolKind = {harness:'Coding tool',runtime:'Engine',bundle:'Bundle',benchmark:'Benchmark'}
 
 export function toolSheet(data: Index, tool: Tool, fromIndex=false) {
   const c = data.coding
@@ -271,12 +271,12 @@ export function toolSheet(data: Index, tool: Tool, fromIndex=false) {
     <p>${time(c.report.study.at,true)} · ${esc(measured[0]!.client.version)} · Hidden checks included</p>
     ${rows(measured.map(p => [p.title+' '+p.quant,`${p.solved} of ${p.attempts} attempts passed`]))}
     <button class="link" data-index="comparison">Compare the tools ${icon('next')}</button>` : ''
-  const desc = tool.id === 'llama-cpp' && label === 'Listed' ? 'If a model needs this engine, Home shows the download size before you agree.' :
-    label === 'Listed' ? 'Gauge won’t install or start it.' :
+  const desc = tool.id === 'llama-cpp' && !label ? 'If a model needs this engine, Home shows the download size before you agree.' :
+    !label ? 'Gauge won’t install or start it.' :
     tool.kind === 'runtime' ? 'Gauge checks this engine’s files before each launch.' :
     'A local study used this client. Running it again needs the isolated coding tools.'
   const back = fromIndex ? `<button class="link study-back" data-index="listing">${icon('next')} Back to index</button>` : ''
-  sheet(tool.name, `${back}<p class="kicker">${kind} · ${label}</p>
+  sheet(tool.name, `${back}<p class="kicker">${kind}${label ? ` · ${label}` : ''}</p>
     <p>${esc(tool.summary)}</p>
     <h3>${tool.kind === 'benchmark' ? 'What it tests' : 'Local setup'}</h3>
     <p>${esc(tool.local)}</p><p>${esc(tool.caveat)}</p><p>${desc}</p>
@@ -328,7 +328,7 @@ export function indexSheet(data: Index) {
     <p>A file or tool can appear before its review. Check GitHub releases in a tool’s details.</p>
     <h3>What counts</h3>
     <p>Each file choice counts once, even if it takes several downloads. The line under a memory estimate shows the share of free memory it would use after leaving room for other apps.</p>
-    <p>A speed test or a coding comparison counts once per file, even with several tools. “For you” needs a result for the selected task.</p>
+    <p>A speed test or a coding comparison counts once per file, even with several tools. “Passed” needs a result for the selected task.</p>
     <h3>Test coverage</h3>
     <p>Chat, structured extraction, tool requests, math and retrieval use short checks. Code repairs use a separate study with hidden tests.</p>
     <p>Planned tests include autocomplete, document Q&amp;A, summaries, translation, writing, image understanding and reading text in images.</p>`)

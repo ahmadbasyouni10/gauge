@@ -45,7 +45,7 @@ Keep [X-ray](research/xray.md) separate from timing. A callback can stall every 
 
 System memory for processing can be much less than the amount Windows uses to load a file. A [9B recording](research/placement.md) showed 5.45 GiB less system memory available at the lowest point than at the start. Explain the extra file-cache case and show the observed change separately. Charging all those pages permanently would also be misleading. Reject partial outputs and contradictory loader reports from the [slider estimate](research/local-splits.md). Preserve both in history.
 
-The first render path used automatic acceleration for droplets. [Independent pointer sweeps](research/cadence.md) caught stalls longer than 130 ms. Keep the WebGL2 vessel and ask for a CPU-backed spray overlay. Skip WebGPU. It would add another renderer to test without solving that first-spill pause.
+The first render path used automatic acceleration for droplets. [Independent pointer sweeps](research/cadence.md) caught stalls longer than 130 ms. Keep the WebGL2 vessel and ask for a CPU-backed spray overlay. (A 2D drawing [replaced it](#look-like-a-tool-people-keep-open--21-december) on 21 December.) Skip WebGPU. It would add another renderer to test without solving that first-spill pause.
 
 The machine milestone removed a replay clock for X-ray, repeated buffer captions, opaque rate predictions beyond tested splits, GPU percentages across missing readings and hidden motion after seeking. Counts, hashes and configuration remain in details. Trial controls never move into the replay.
 
@@ -275,7 +275,7 @@ A source review also has an ordering problem on GitHub. An old workflow retry ca
 
 ## Let people see the miss before they trust a recommendation
 
-A demo that ends in a real failed check gives a person something to verify. Keep the [unedited run](launch/README.md) with a local player and a transcript of what happened. On the result, reserve an answer for the job that was checked. A shorter pass names the level still owed. A timestamp conflict shows the two recorded times. Keep the precision in that exceptional state, where one millisecond can change the outcome.
+A demo that ends in a real failed check gives a person something to verify. The [launch film](launch/README.md) shows saved results and says where each one came from. The live steps next to it end in whatever verdict the computer gives. On the result, reserve an answer for the job that was checked. A shorter pass names the level still owed. A timestamp conflict shows the two recorded times. Keep the precision in that exceptional state, where one millisecond can change the outcome.
 
 An app can lose a hardware reading after presenting a choice. Withdraw the action while the underlying review is invalid. A game that starts with Setup details open must also remove the forward pass action in the sheet. Leave the person’s keyboard focus on the same control. In chat, let them select the last reply without copying the prompt or giving Gauge access to the clipboard.
 
@@ -342,3 +342,39 @@ A driver reports total RAM a few pages lower after some restarts. An exact match
 The first build read the sensors twice at once. On the real PC the second read came back empty and the list of untested files vanished without a word. The browser fixture never showed it. The page now reads in order, and a failed reading is an error with a retry.
 
 **Cuts.** No radar chart, score badge, medal, logo column, filter bar or export button. No trend arrows for a single test. No bar under a number that has nothing to compare with.
+
+## Look like a tool people keep open · 21 December
+
+The first person to use the finished window said it looked basic, that the orange bar seemed stuck and that the frame looked like a default. They were right. Every page had its own header, the numbers were in tables and the only drawing was on a page you had to find.
+
+We replaced the header with a permanent sidebar, so moving between places never redraws the frame or loses focus. We draw our own title bar on Windows and Linux because the system one took a strip of the window to repeat the app's name. macOS keeps its own buttons because people reach for them without looking.
+
+The liquid moved from a WebGL shader to a 2D canvas in `solid.ts`. The shader looked richer in a still image. It also used the graphics card we were measuring, needed a second drawing path when WebGL was missing and once showed an old frame on Ubuntu. The new drawing has one path and stops when nothing moves.
+
+Results answers “which one?” in three lines before it shows a ranking. The ranking, the speed and memory plane, the repair grid and the answer grid all read the same saved tests. The token race replays recorded arrival times at their real speed. It is not a simulation.
+
+Pointer targets went from 44 px to at least 24 px, the WCAG 2.2 AA minimum. Gauge is a desktop app used with a mouse and a keyboard, and the larger targets forced a phone layout onto a wide window.
+
+## What fresh readers got wrong · 21 December
+
+Reviewers who had never seen Gauge used it as different people. These are the changes that came out of it.
+
+- **“4 of 10” became “2 of 5 bugs”.** Each bug gets two tries with the same settings and seed. In 39 of 40 pairs the second try passed the same number of hidden tests as the first. Ten tries sounded like more evidence than there was. Coding still lists every try.
+- **No “Best for chat”.** The label sat above a model that got three of six answers right, while Home said nothing had passed. Results now says that nothing got every answer right and names the one that came closest.
+- **Typing keeps a chat open.** Gauge frees the model after ten quiet minutes. It used to count someone writing a long message as quiet and delete the draft.
+- **The verdict gets a plain line.** Cooking is good and Cooked is bad, and a stranger can’t tell. The result page now adds “Works well” or “Got answers wrong” beneath the name.
+- **The chart stopped moving readings.** Logos on the speed and memory chart used to push each other apart, so a 2.9 GiB model could sit at 1.2. A crowded reading now keeps a dot at its exact spot and the logo stands beside it.
+- **Coding admits a better answer exists.** The best model in the study on this PC fixed 2 of 5 bugs. An earlier study here had a larger one pass 6 of 10 tries. The page now says so and links to it.
+- **Ordinary words.** Harness became coding tool, runtime became engine, budget became memory to use, and first token became reply starts after. The page called Explore is now Models.
+
+## One test at a time, from the click to the record · 21 December
+
+These rules were spread across the code and the comments. The [code tour](CODE-TOUR.html) follows them in order.
+
+- **Every screen change gets a number.** A reply from an earlier screen is dropped, whichever order the replies arrive in. Without this, a slow answer could replace the page someone had moved on to.
+- **One worker slot and one lock file.** Two models running together share the card, and both measurements are wrong. The slot covers this window. The lock covers a second window and the command line.
+- **llama.cpp stays a separate program.** It can run out of memory or crash without closing the app. Stopping it always returns the memory, and a pinned release can be swapped without rebuilding Gauge. The cost is one local connection and a startup wait.
+- **The request never changes.** The same prompt, seed and length, with temperature at zero and the prompt cache off. A warm cache would make the second test of a model look better than the first.
+- **The speed comes from the engine’s last message.** The window can be busy drawing. It must not affect the number it is showing.
+- **The window asks for the status.** Pushed updates can be missed or arrive twice. Each reply to a question is complete, so one lost reply does no harm. Four times a second is enough for a progress bar.
+- **A result and its recording are saved together or not at all.** Half a record would look like a finished test.

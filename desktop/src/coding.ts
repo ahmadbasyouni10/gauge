@@ -2,7 +2,9 @@ import type { Attempt, Comparison, Pairing, Repair } from './coding-types.js'
 import type { Machine } from './types.js'
 import { duration, esc, expertRequest, number, time } from './format.js'
 import { icon } from './icons.js'
+import { logo } from './logos.js'
 import { rows, sheet } from './panels.js'
+import { repairStudy } from './repair-study.js'
 import { grades } from './results.js'
 
 export const pick = (c: Comparison): Pairing | undefined =>
@@ -13,7 +15,7 @@ const phrases: Record<string, string> = {
   pool: 'queue cancellation', csv: 'streamed CSV',
 }
 
-function outcome(o: Attempt): string {
+export function outcome(o: Pick<Attempt,'status' | 'edited' | 'solved'>): string {
   switch (o.status) {
     case 'timeout': return 'Time limit'
     case 'budget': return 'Output or call limit'
@@ -63,8 +65,8 @@ function linkToRuns(row: Pairing, index: number, tasks: Repair[], selected: bool
       .map(o => `<i class="${o.solved ? 'solved' : 'miss'}"></i>`).join('')}</span>`
   ).join('')
   return `<button class="pair-line" data-action="attempts" data-value="${index}" ${selected ? 'aria-current="true"' : ''}>
-    <strong>${esc(row.title)} <small>${esc(row.quant)}</small></strong>
-    <span class="client">${esc(row.client.title)}</span>
+    <strong>${logo(row.title)}<span>${esc(row.title)} <small>${esc(row.quant)}</small></span></strong>
+    <span class="client">${logo(row.client.title,'s')}${esc(row.client.title)}</span>
     <span class="tally">${row.attempts / tasks.length <= 4 ? `<span class="attempt-marks" aria-hidden="true">${trace}</span>` : ''}
       <span class="sr">Solved every round </span>${row.reliable}/${tasks.length}</span>
     <span class="solves"><span class="sr">Attempts solved </span>${row.solved}/${row.attempts}</span>
@@ -89,42 +91,49 @@ function conditions(c: Comparison, now: Machine): string {
   return 'Open apps changed since this study. Times may differ.'
 }
 
+/** The project's first study tried a larger model. Point to it when this one didn't. */
+function elsewhere(rows: Pairing[]) {
+  const best = repairStudy.rows.reduce((a,b) => b.solved > a.solved ? b : a)
+  if (rows.some(r => best.model.startsWith(r.title) || r.solved/r.attempts >= best.solved/best.attempts)) return ''
+  return `<p class="note comparison-foot"><button class="link" data-action="burnt-pile">${esc(best.model)} passed ${best.solved} of ${best.attempts} tries in an earlier study ${icon('next')}</button> It’s a larger model and needs more RAM.</p>`
+}
+
 export function coding(c: Comparison, now: Machine): string {
   const {study} = c.report
   const {pick: index, order, grades: verdicts} = c.advice
   const best = pick(c)
   const attempts = study.rows.reduce((n, row) => n + row.attempts, 0)
   const size = study.tasks.length
-  const times = study.rounds === 2 ? 'twice' : `all ${study.rounds} times`
-  const repeats = study.rounds === 2 ? 'Solved twice' : 'Every round'
+  const times = study.rounds === 2 ? 'both times' : `all ${study.rounds} times`
+  const repeats = study.rounds === 2 ? 'Fixed twice' : 'Every time'
   const [title, why] = best ? [best.title, reason(best,study.tasks)] : noPick(c)
   const message = conditions(c,now)
   return `<section class="coding">
     <div class="return">
-      <button class="link" data-action="home">${icon('back')}Home</button>
       <span>Measured here<span class="stamp-dot"> · </span><time>${time(study.at)}</time></span>
     </div>
-    <div class="pick">
-      <div>
+    <div class="pick panel">
+      <div class="pick-name">${best ? `<span class="pair-logos">${logo(best.title,'l')}${logo(best.client.title,'l')}</span>` : ''}
         <p id="repair-scope" class="kicker">Small JavaScript repairs${best ? ` · ${esc(best.quant)}` : ''}</p>
-        <h1 aria-describedby="repair-scope">${esc(title)}${best ? `<br><span>with ${esc(best.client.title)}</span>` : ''}</h1>
+        <h1 aria-describedby="repair-scope">${esc(title)}${best ? ` <span>with ${esc(best.client.title)}</span>` : ''}</h1>
       </div>
       <div class="trade">
-        ${best ? `<strong>${best.reliable} of ${size} repairs solved ${times}</strong>` : ''}
+        ${best ? `<strong>${best.reliable} of ${size} bugs fixed ${times}</strong>` : ''}
         <p>${esc(why)}</p>
-        ${best && index !== null ? `<p class="note unattended">${grades[verdicts[index]!]} for unattended work. ${best.solved} of ${best.attempts} attempts passed.</p>` : ''}
+        ${best && index !== null ? `<p class="note unattended">Left unattended: ${grades[verdicts[index]!]}. ${best.solved} of ${best.attempts} tries passed.</p>` : ''}
         ${message ? `<p class="note">${esc(message)}</p>` : ''}
       </div>
       <div class="actions">${next(c)}</div>
     </div>
-    <section class="ranking" aria-label="Results by model and coding tool">
+    <section class="ranking panel" aria-label="Results by model and coding tool">
       <div class="pair-line" aria-hidden="true">
         <span>Model<span class="column-wide"> file</span><span class="column-small"> &amp; tool</span></span><span class="client">Coding tool</span>
         <span class="tally">${repeats}</span><span class="solves">Passes</span><span class="typical">Median time</span>
       </div>
       ${order.map(i => linkToRuns(study.rows[i]!, i, study.tasks, i === index)).join('')}
     </section>
-    <p class="note comparison-foot">${attempts} attempts. <span class="column-wide">${study.rounds <= 4 ? '<span class="mark-key">Filled marks are solved attempts. </span>' : ''}Times include misses. </span>Select a pair for the checks.</p>
+    <p class="note comparison-foot">${attempts} tries. <span class="column-wide">${study.rounds <= 4 ? '<span class="mark-key">Filled marks are fixes. </span>' : ''}Times include misses. </span>Select a pair for the checks.</p>
+    ${elsewhere(study.rows)}
   </section>`
 }
 
@@ -163,7 +172,7 @@ export function attempts(c: Comparison, index: number) {
     </div>
     ${rows([
       ['Measured', time(study.at)], ['File', row.quant], [row.client.title, row.client.version],
-      ['Mode', row.client.mode], ['Runtime', study.engine], ['GPU layers requested', String(row.layers)],
+      ['Mode', row.client.mode], ['Engine', study.engine], ['GPU layers requested', String(row.layers)],
       ...(row.cpuExperts ? [['CPU expert request', expertRequest(row.cpuExperts)] as [string,string]] : []),
       ['All attempts', duration(row.wallMs)], ['Time spent on misses', duration(row.outcomes.reduce((ms,o) => ms + (o.solved ? 0 : o.wallMs), 0))],
     ])}
@@ -181,7 +190,7 @@ export function method(c: Comparison) {
     <h3>Test conditions</h3>
     <p>${esc(study.hardware)}</p>
     ${rows([
-      ['Measured here', time(study.at)], ['System', study.environment], ['Runtime', local.build],
+      ['Measured here', time(study.at)], ['System', study.environment], ['Engine', local.build],
       ['Open apps', local.machine.apps.join(', ') || (local.machine.appsKnown ? 'None recognized' : 'Not confirmed')],
       ['CPU threads', String(local.threads)], ['Context', number(study.context) + ' tokens'], ['Cache', study.cache],
       ...(local.workingSetMiB == null ? [] : [['Server memory limit', number(local.workingSetMiB / 1024) + ' GiB'] as [string,string]]),

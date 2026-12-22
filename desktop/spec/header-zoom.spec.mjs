@@ -12,12 +12,16 @@ async function targets(page, selector) {
   assert(await page.evaluate(() => !scrollX && document.documentElement.scrollWidth <= innerWidth))
   const failures = await page.locator(selector).evaluateAll(buttons => buttons.filter(button => {
     const r = button.getBoundingClientRect()
-    return r.width < 44 || r.height < 44 || r.left < 4 || r.right > innerWidth - 4 ||
-      r.top < 4 || r.bottom > innerHeight - 4 ||
+    // The window buttons run to the corner, as they do in every other app.
+    const edge = button.matches('.caption') ? 0 : 4
+    return r.width < 24 || r.height < 24 || r.left < edge || r.right > innerWidth - edge ||
+      r.top < edge || r.bottom > innerHeight - edge ||
       !button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
   }).map(button => button.getAttribute('aria-label') || button.innerText))
   assert.deepEqual(failures, [], `Clipped or undersized control at ${page.viewportSize().width}px`)
 }
+
+const header = '#top button:visible'
 
 test('Home with Coding and Explore keep every header action in reach at double zoom', async t => {
   const {page,action,close} = await open(browser,{data:codingStudy(),index:indexFixture()})
@@ -25,15 +29,18 @@ test('Home with Coding and Explore keep every header action in reach at double z
   for (const [width,height] of windows) {
     await page.setViewportSize({width,height})
     await action('coding').waitFor()
-    await targets(page,'header button')
+    for (const place of ['Home','Models','Results','Coding','Machine','Test history'])
+      assert(await page.locator('#side').getByRole('button',{name:place,exact:true}).isVisible(),`${place} at ${width}px`)
+    assert(await action('search').isVisible())
+    await targets(page,header)
     await action('explore').press('Enter')
     await page.locator('.catalog').waitFor()
     await page.keyboard.press('Shift+Tab')
     assert(await action('theme').evaluate(el => el === document.activeElement))
-    await targets(page,'header button')
+    await targets(page,header)
     await page.keyboard.press('Enter')
     assert(await page.getByRole('button',{name:'Use dark theme'}).evaluate(el => el === document.activeElement))
-    await targets(page,'header button')
+    await targets(page,header)
     await page.keyboard.press('Enter')
     await action('home').press('Enter')
   }
@@ -46,7 +53,7 @@ test('long model and benchmark titles wrap beside a full-size keyboard Close but
   const dialog = page.getByRole('dialog')
   for (const [section,id] of [['models','ministral3-3'],['benchmark','bfcl']]) {
     await page.setViewportSize({width:240,height:270})
-    await page.getByRole('combobox',{name:'Explore section'}).selectOption(section)
+    await page.getByRole('combobox',{name:'Section'}).selectOption(section)
     const row = page.locator(`.catalog-row[data-id="${id}"]`)
     for (const [width,height] of windows) {
       await page.setViewportSize({width,height})

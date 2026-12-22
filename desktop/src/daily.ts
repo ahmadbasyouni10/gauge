@@ -3,7 +3,7 @@ import { esc } from './format.js'
 import { preference, savePreference } from './preferences.js'
 
 const sources = {
-  index: {daily:'indexDaily',attempt:'indexAttempt',label:'Check GitHub daily when I open Explore',list:'the GitHub index'},
+  index: {daily:'indexDaily',attempt:'indexAttempt',label:'Check GitHub daily when I open Models',list:'the GitHub index'},
   trending: {daily:'hubDaily',attempt:'hubAttempt',label:'Refresh trending daily on open',list:'trending models on Hugging Face'},
   recent: {daily:'hubRecentDaily',attempt:'hubRecentAttempt',label:'Refresh new listings daily on open',list:'new listings on Hugging Face'},
 } as const

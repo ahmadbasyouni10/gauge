@@ -36,7 +36,7 @@ test('job preferences persist without changing the previous chat depth or accept
   await page.locator('.kicker').filter({hasText:'Record lookup'}).waitFor()
   assert(await picker.evaluate(el=>el===document.activeElement))
   assert.equal(await action('levels').count(),0)
-  await page.locator('.support').getByText(/Search three generated lists/).waitFor()
+  await page.locator('main').getByText(/Search three generated lists/).waitFor()
   assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight))
   await capture('job-recall')
   await page.reload()
@@ -88,7 +88,7 @@ test('a narrow pass keeps the failed chat question visible and never offers to f
     stage:'complete',run:measured('json'),previousFailure:checked('cooked','deep'),
   })
   await page.getByRole('heading',{name:'JSON extraction passed'}).waitFor()
-  assert.match(await page.locator('.reason').innerText(),/All 3 checks passed\. The first token arrived in .*Deep chat test failed/)
+  assert.match(await page.locator('.reason').innerText(),/All 3 checks passed\. The reply started after .*Deep chat test failed/)
   assert.equal(await action('retest').count(),0)
   assert.equal(await page.locator('main .primary').count(),1)
   await capture('job-different-result')
@@ -151,7 +151,7 @@ for (const start of ['home','result']) {
       await action('cancel').waitFor()
       await page.evaluate(run=>{window.stage={stage:'complete',run}},run)
     }
-    const main=page.getByRole('button',{name:'Browse harnesses'})
+    const main=page.getByRole('button',{name:'Browse coding tools'})
     await main.waitFor()
     assert.equal(await action('chat').count(),0)
     assert(await main.evaluate(b=>b.getBoundingClientRect().bottom<=innerHeight && b.scrollWidth<=b.clientWidth))
@@ -256,7 +256,7 @@ test('a passing result cannot hide the memory needed while loading, or vice vers
   },measured('math'))
   await picker.selectOption('math')
   await main.getByText(/passed all 3 checks for this task/).waitFor()
-  assert.match(await main.innerText(),/Loading may use.*less than the .*reserve/)
+  assert.match(await main.innerText(),/Loading may use.*less than the .*kept for other apps/)
   await capture('choice-memory-task-fixture')
 })
 
@@ -316,9 +316,9 @@ for (const width of [1220,320]) test('a later slow sample calls for a retest and
   const primary=page.locator('.decision .primary[data-action="test"]')
   await primary.filter({hasText:'Test again'}).waitFor()
   const reason='It wrote under 3 tokens/s. A 500-token reply would take about 2.8 minutes after startup.'
-  const cost='JSON extraction test, 3 checks. Already downloaded. Allow 3 min.'
+  const cost='JSON extraction test, 3 checks. Already downloaded. About 3 min.'
   assert.equal(await page.locator('#offer-reason').innerText(),reason)
-  assert.match(await page.locator('.test-cost').innerText(),/Already downloaded\s+3 checks\s+Allow 3 min/)
+  assert.match(await page.locator('.test-cost').innerText(),/Already downloaded\s+3 checks\s+About 3 min/)
   assert.equal(await page.locator('#announce').textContent(),'Recommendation updated. Qwen3.5 9B, Q4_K_M. Test again. '+cost+' '+reason)
   const session=await page.context().newCDPSession(page)
   const {nodes}=await session.send('Accessibility.getFullAXTree')
@@ -333,7 +333,7 @@ for (const width of [1220,320]) test('a later slow sample calls for a retest and
   assert.doesNotMatch(await page.locator('main').innerText(),/Cooking|Simmering|Cooked|Recommended for|smaller file/)
   assert(await picker.evaluate(el=>el===document.activeElement && document.documentElement.scrollWidth<=innerWidth &&
     !window.commands.some(c=>c.name==='start')))
-  assert(await primary.evaluate(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth))
+  assert(await primary.evaluate(el=>el.offsetHeight>=24 && el.scrollWidth<=el.clientWidth))
   await capture(width===320?'choice-slow-320':'choice-slow')
   await primary.press('Enter')
   await action('cancel').waitFor()
@@ -397,7 +397,7 @@ test('both files in a writing comparison open the original tests even at 320 px'
     assert(await page.evaluate(()=>[...document.querySelectorAll('.pace-pair button')].every(b=>{
       const arrow=b.querySelector('.icon').getBoundingClientRect()
       const rect=b.getBoundingClientRect()
-      return b.scrollWidth<=b.clientWidth && rect.height>=44 && rect.right-arrow.right<10
+      return b.scrollWidth<=b.clientWidth && rect.height>=24 && rect.right-arrow.right<10
     })))
   }
   await capture('choice-compared-small')

@@ -41,8 +41,8 @@ for (const [cause,heading,reason] of [
   ['disk','Disk space was low',/Allow 5\.4\sGiB of free disk space\. The last check was 1 byte short\./],
   ['disk-full','Disk space was low',/Allow 5\.4\sGiB of free disk space\. The last check was about 5\.4\sGiB short\./],
   ['disk-unknown','Free disk space was unknown',/could not check free disk space\. No download has started\./],
-  ['memory','System memory was low',/2\.9\sGiB of system memory.*1\.0\sGiB was free at the last check\. Close other apps if needed/],
-  ['reading','Free memory was unknown',/last check.*couldn’t read free system memory.*system monitor/],
+  ['memory','RAM was low',/2\.9\sGiB of RAM.*1\.0\sGiB was free at the last check\. Close other apps if needed/],
+  ['reading','Free memory was unknown',/last check.*couldn’t read free RAM.*system monitor/],
 ]) {
   test('Home keeps the failed '+cause+' check separate from a recovered reading', async t=>{
     const data = fixture()
@@ -71,14 +71,14 @@ for (const [cause,heading,reason] of [
     const message = await page.locator('#offer-reason').textContent()
     await blocked(page,heading,reason)
     assert.equal(await page.locator('#announce').textContent(),message)
-    if (graphics) assert.equal(await page.locator('#degrees').innerText(),'Unavailable')
+    if (graphics) assert.equal(await page.locator('#degrees').innerText(),'No reading')
     if (cause==='card'||cause==='disk') await capture('withdrawn-'+cause)
 
     await poll(page,{gpus:m.gpus,ramAvailable:m.ramAvailable,diskAvailable:20*GiB})
     await blocked(page,heading,reason)
     assert.equal(await page.locator('#offer-reason').textContent(),message)
     assert.equal(await page.locator('#degrees').innerText(),'46 °C')
-    assert.match(await page.locator('#in-use').innerText(),/1\.1 of 12\.0\sGiB used/)
+    assert.match(await page.locator('[data-pool=gpu] strong').innerText(),/1\.1 of 12\.0\sGiB$/)
     assert.equal(await action('refresh').innerText(),graphics?'Retry graphics':'Check again')
     assert.ok(await action('refresh').evaluate(el=>{
       const box=el.getBoundingClientRect()
@@ -106,7 +106,7 @@ test('a withdrawn test keeps its reason above the focused retry at high zoom',as
   await poll(page,{diskAvailable:3*1024**2})
   await blocked(page,'Disk space was low',/61\sMiB short/)
   const reason = await page.locator('#offer-reason').boundingBox()
-  assert.ok(reason.y>=0)
+  assert.ok(reason.y>=await page.locator('#bar').evaluate(el=>el.getBoundingClientRect().bottom))
   assert.ok(await action('refresh').evaluate(el=>el===document.activeElement && el.getBoundingClientRect().bottom<=innerHeight))
   await capture('withdrawn-disk-zoom')
   await poll(page,{diskAvailable:20*GiB,ramAvailable:12*GiB})
@@ -162,7 +162,7 @@ test('Setup details does not scroll a reader back to a withdrawn action',async t
   assert.equal(await sheet.getByRole('button',{name:'Check again'}).count(),1)
 })
 
-test('Setup details keeps the failed graphics memory check by the focused retry',async t=>{
+test('Setup details keeps the failed GPU memory check by the focused retry',async t=>{
   const data = fixture()
   const [card,other] = data.machine.gpus
   const free = data.setup.gpuNeeded + data.setup.reserveGpu - 1
@@ -175,7 +175,7 @@ test('Setup details keeps the failed graphics memory check by the focused retry'
   const check = sheet.getByRole('button',{name:'Check again'})
   for (const recovered of [false,true]) {
     await poll(page,{gpus:recovered?data.machine.gpus:[{...card,free,used:card.total-free},other]})
-    await blocked(page,'Graphics memory was low',/6\.4\sGiB of graphics memory.*The last check was 1 byte short\. Close other apps if needed/)
+    await blocked(page,'GPU memory was low',/6\.4\sGiB of GPU memory.*The last check was 1 byte short\. Close other apps if needed/)
     const message = await page.locator('#offer-reason').textContent()
     assert.equal(await sheet.locator('#setup-reason').textContent(),message)
     assert.equal(await sheet.locator('#xray-note').textContent(),message)

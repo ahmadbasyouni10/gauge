@@ -3,6 +3,7 @@ import { estimateTable, showSplit } from './buffers.js'
 import { fileKey, matchesFile } from './matching.js'
 import { device, esc, fileSize, memorySize, placementNote, rate, time } from './format.js'
 import { icon } from './icons.js'
+import { logo } from './logos.js'
 import { Part, parts, Signal, stamp, telemetry } from './instruments.js'
 import { memoryObservation } from './prediction.js'
 import { displayGpu, layerNames, memory, memoryBudget, rateAt } from './split.js'
@@ -11,8 +12,8 @@ import type { Tuning } from './fluid.js'
 
 function picker(h: Home) {
   const id = h.setup.model.id
-  return `<label class="picker">
-    <span>${esc(h.setup.model.title)}</span><small>${esc(h.setup.model.quant)}</small>${icon('down')}
+  return `<label class="picker" data-tip="File sizes come from Hugging Face. List dated ${time(h.catalogDate,true)}.">
+    ${logo(h.setup.model.title,'m')}<span>${esc(h.setup.model.title)}</span><small>${esc(h.setup.model.quant)}</small>${icon('down')}
     <select aria-label="Preview a model" id="preview-file">
       ${h.projection.files.map(f => `<option value="${esc(f.id)}" ${f.id === id ? 'selected' : ''}>
         ${esc(f.title)} · ${esc(f.quant)} · ${fileSize(f.bytes)}</option>`).join('')}
@@ -60,7 +61,7 @@ function slider(h: Home) {
     <p>${h.machine.unified ? 'The processor and graphics chip share this memory. Moving work between them won’t add space.'
       : h.setup.graphicsIssue ? 'The graphics card reports its memory, but the engine can’t use it. See Setup details on Home.'
       : h.machine.gpus.length ? 'Gauge couldn’t confirm a usable graphics card and its free memory.'
-      : 'The whole model runs in system memory.'}</p>
+      : 'The whole model runs in RAM.'}</p>
   </div>`
   return `<div class="split">
     <div><h2><label for="layers">Where the model runs</label></h2>
@@ -81,8 +82,8 @@ function splitWarning(h: Home, blocked: string | null, {ram,gpu}: ReturnType<typ
   const {points,files} = h.projection
   const fit = points.some(point => !point.blocked)
   const system = memoryBudget(ram)
-  const host = h.machine.unified ? 'Shared memory' : 'System memory'
-  // Every placement needs system memory. A positive remainder alone doesn't
+  const host = h.machine.unified ? 'shared memory' : 'RAM'
+  // Every placement needs RAM. A positive remainder alone doesn't
   // mean the planner found any usable file on this computer.
   let recheck = ''
   if (!fit && system && ram.total) {
@@ -93,10 +94,10 @@ function splitWarning(h: Home, blocked: string | null, {ram,gpu}: ReturnType<typ
     const exceedsCapacity = overRam || points.every(p=>p.ramNeeded+p.reserveRam>total ||
       (gpu?.total && p.gpuNeeded+p.reserveGpu>gpu.total))
     if (exceedsCapacity && !simulated) {
-      const limit = overRam ? `${memorySize(total)} of ${host.toLowerCase()}` : 'the installed memory at every split'
-      const next = !smaller ? 'Check other models in Explore.' :
+      const limit = overRam ? `${memorySize(total)} of ${host}` : 'the installed memory at every split'
+      const next = !smaller ? 'Try another model.' :
         system.room<=0 ? 'Free memory and try a smaller file.' : 'Try a smaller file.'
-      recheck = `With the reserve, the estimate exceeds ${limit}. ${next}`
+      recheck = `With memory kept for other apps, it needs more than ${limit}. ${next}`
     } else if (system.room <= 0 || h.fits === 0 || !smaller) {
       recheck = simulated ? 'No placement fits this simulation.' : 'Close other apps, then switch to Live and back.'
     }
@@ -110,31 +111,29 @@ function splitWarning(h: Home, blocked: string | null, {ram,gpu}: ReturnType<typ
   }
   const graphics = gpu && memoryBudget(gpu)
   if (blocked === 'memoryUnknown' || (blocked === 'gpu' ? !graphics : !system)) {
-    return {title:'Memory unknown', note:`Free ${!system ? host.toLowerCase() : 'graphics memory'} is unknown.`}
+    return {title:'Memory unknown', note:`Free ${!system ? host : 'GPU memory'} is unknown.`}
   }
   // The planner returns one reason even when both pools are short.
   const short = []
   if (system?.deficit) short.push({pool:host, detail:system.detail})
-  if (graphics?.deficit) short.push({pool:'Graphics memory', detail:graphics.detail})
+  if (graphics?.deficit) short.push({pool:'GPU memory', detail:graphics.detail})
   const note = recheck || (points.length === 1 || h.machine.unified ? 'Close apps or choose a smaller file.'
-    : !fit || short.length > 1 ? 'Choose a smaller file.' : blocked === 'gpu' ? 'Move toward the processor.' : 'Move toward the GPU.')
+    : !fit || short.length > 1 ? 'Choose a smaller file.' : blocked === 'gpu' ? 'Drag the slider left.' : 'Drag the slider right.')
   const deficit = short.map(({pool,detail}) => `${pool} ${detail.replace('<','under ')}.`).join(' ')
-  const pool = short.length > 1 ? 'System and graphics memory' : short[0]?.pool ?? (blocked === 'gpu' ? 'Graphics memory' : host)
-  const issue = `${pool} over budget.`
-  return {title:'Over budget', note, deficit:deficit || issue, alert:`${issue} ${note}`}
+  const pool = short.length > 1 ? 'RAM or GPU memory' : short[0]?.pool ?? (blocked === 'gpu' ? 'GPU memory' : host)
+  const issue = `Not enough ${pool}.`
+  return {title:'Doesn’t fit', note, deficit:deficit || issue, alert:`${issue} ${note}`}
 }
 
 export function machineView(h: Home, live: boolean, profile = '') {
   const {machine: m} = h
   const {model:f,context} = h.setup
   const gpu = displayGpu(h)
-  const source = profile ? 'Simulation only' : live || m.unavailable ? 'Memory check' : 'Estimated placement'
+  const source = profile ? 'Simulation only' : live || m.unavailable ? 'Memory check' : 'Estimated from the file, not measured'
   const basis = profile ? 'No tests or downloads' : live ? '' : (m.unavailable ? 'Failed at ' : 'Checked at ')+stamp(m.at)
   return `<section class="inspector" data-live="${live}" data-simulated="${!!profile}">
     <div class="toolbar">
-      <div><button class="link" data-action="home">${icon('back')}Home</button>
-        <h1>${live ? (profile ? 'Simulated computer' : 'This computer') : picker(h)}</h1>
-      </div>
+      <h1>${live ? (profile ? 'Simulated computer' : 'This computer') : picker(h)}</h1>
       <div class="segments" role="group" aria-label="Memory view">
         <button data-mode="live" aria-pressed="${live}">${profile ? 'Baseline' : 'Live'}</button>
         <button data-mode="preview" aria-pressed="${!live}">With model</button>
@@ -147,19 +146,19 @@ export function machineView(h: Home, live: boolean, profile = '') {
       <p class="sr" id="split-alert" role="status"></p>
       <div class="forecast">
         <div><strong id="speed"></strong><p id="speed-note"></p></div>
-        ${profile ? '' : `<button class="primary" id="apply">${lostPlacement(h) ? 'Review processor' : 'Review on Home'}</button>`}
+        ${profile ? '' : `<button class="primary" id="apply">${lostPlacement(h) ? 'Use the processor' : 'Use this setup'}</button>`}
       </div>
     </div>
     <details class="method"><summary>How this estimate works</summary>
       <div class="method-columns"><div>
         ${estimateTable(h)}
-        <p>Model needs include weights, memory for ${context.toLocaleString('en-US')} tokens and runtime buffers. Loading can leave file pages in system memory.</p>
+        <p>Model needs include weights, memory for ${context.toLocaleString('en-US')} tokens and runtime buffers. Loading can leave file pages in RAM.</p>
         ${h.projection.points.length > 1 && !m.unified ? `<p>${esc(placementNote(h.setup))}</p>` : ''}
         ${f.experts ? '<p>All experts are included. The actual working set can be smaller.</p>' : ''}
       </div><div>
-        <h3>Reading the bands</h3>
-        <p>${profile ? 'Simulated' : time(m.at)} · Dark shows current use. Bright shows what fits. “Model needs” includes any spill. Each figure rounds separately.</p>
-        <p>The dashed line marks usable space after the reserve and any unreported bytes. Stripes show how much of the reserve fits.</p>
+        <h3>What the colors mean</h3>
+        <p>${profile ? 'Simulated' : time(m.at)} · Grey is memory other apps hold. Blue is what this model adds. “Model needs” includes any spill. Each figure rounds separately.</p>
+        <p>The dashed line on the drawing marks where usable space ends. Stripes show how much of the reserve fits.</p>
         <p id="reserve-detail" hidden></p>
         ${h.projection.points.length > 1 && !m.unified ? `<p>The slider counts ${f.layers} layers plus the output. The dot above marks Auto. Below, stripes mark unavailable splits and dots mean a missing reading.</p>` : ''}
         <p id="memory-observed" hidden></p>
@@ -241,7 +240,7 @@ export class Inspector {
         const active = document.activeElement
         const history = active?.closest('dialog[open]')
         const moved = active && active !== origin && [
-          '.skip', 'header [data-action=history]', 'header [data-action=theme]', '.toolbar [data-action=home]',
+          '.skip', 'header [data-action=history]', 'header [data-action=theme]',
           '[data-mode=live]', '[data-mode=preview]', '#preview-file', '.method summary',
         ].find(selector => active.matches(selector))
         const reading = active?.closest('.method[open]')
@@ -280,7 +279,8 @@ export class Inspector {
         if (!this.range?.matches(':focus-visible')) return
         const {top} = this.range.getBoundingClientRect()
         const {bottom} = host.querySelector('.ends')!.getBoundingClientRect()
-        if (top<4 || bottom>innerHeight) this.range.scrollIntoView({block:'nearest'})
+        const bar = document.querySelector('#bar')!.getBoundingClientRect()
+        if (top<bar.bottom+4 || bottom>innerHeight) this.range.scrollIntoView({block:'nearest'})
       }
       window.addEventListener('resize',revealSplit,options)
       this.range?.addEventListener('keydown', event => {
@@ -352,10 +352,13 @@ export class Inspector {
     const observed = this.host.querySelector<HTMLElement>('#memory-observed')!
     observed.hidden = !actual
     observed.textContent = actual || ''
+    const added = measured && (measured.memoryChange?.vramBytes ?? measured.memoryChange?.ramBytes)
+    if (!this.profile && !this.h.machine.unavailable) this.host.querySelector('#reading-source')!.textContent = added
+      ? `Estimated from the file. Its test added ${memorySize(added)}.` : 'Estimated from the file, not measured'
     const detail = this.host.querySelector<HTMLElement>('#reserve-detail')!
     const held = [
-      this.ram.reserveDetail && `${h.machine.unified ? 'Shared' : 'System'} memory reserve · ${this.ram.reserveDetail}`,
-      this.gpu?.reserveDetail && `Graphics memory reserve · ${this.gpu.reserveDetail}`,
+      this.ram.reserveDetail && `${h.machine.unified ? 'Shared memory' : 'RAM'} kept for apps · ${this.ram.reserveDetail}`,
+      this.gpu?.reserveDetail && `GPU memory kept for apps · ${this.gpu.reserveDetail}`,
     ].filter(Boolean).join(' ')
     detail.hidden = !held
     detail.textContent = held

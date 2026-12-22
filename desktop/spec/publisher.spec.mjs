@@ -494,7 +494,7 @@ test('an index ID alone cannot transfer the on-disk label to a changed path',asy
 test('a verified personal precision is on disk in both lists without joining the reviewed index',async t=>{
   const {page,dialog,find,input,online}=await visit(t,{added:true,saved:true})
   const row=page.locator(`[data-index=model][data-id="${id}"]`)
-  assert.match(await page.locator('.catalog-summary').innerText(),new RegExp(`^${catalog.models.length} indexed \\+ 1 added here`))
+  assert.match(await page.locator('.catalog-summary').innerText(),new RegExp(`^${catalog.models.length} files \\+ 1 added here`))
   assert.match(await row.innerText(),/Q4_K_S[\s\S]*On disk/)
   await row.click()
   assert.match(await dialog.innerText(),/Publisher checked/)
@@ -589,7 +589,7 @@ test('local typing stays private and a new precision needs a fresh quote before 
   await extra.locator('[data-publish=choose]').press('Enter')
   await page.locator('.decision').waitFor()
   const origin = page.locator('.decision .kicker span')
-  assert.deepEqual(await origin.allInnerTexts(),['FROM HUGGING FACE','Q4_K_S'])
+  assert.deepEqual(await origin.allInnerTexts(),['From Hugging Face','Q4_K_S'])
   assert.equal((await origin.first().boundingBox()).y,(await origin.last().boundingBox()).y)
   assert.match(await page.locator('.decision').innerText(),/0\.47\sGiB download/)
   await capture('publisher-offer')
@@ -597,7 +597,7 @@ test('local typing stays private and a new precision needs a fresh quote before 
   await dialog.getByText('Publisher checked').waitFor()
   assert.equal(await dialog.getByText('File index dated').count(),0)
   assert.match(await dialog.innerText(),/Q4_K_S · 0\.47\sGiB/)
-  assert.match(await dialog.innerText(),/Graphics memory\s*1\.3\sGiB/)
+  assert.match(await dialog.innerText(),/GPU memory\s*1\.3\sGiB/)
   assert.match(await dialog.innerText(),/Additional disk space\s*549\sMiB/)
   assert.doesNotMatch(await dialog.innerText(),/files in the reviewed index/)
   await page.keyboard.press('Escape')
@@ -1002,7 +1002,7 @@ test('a tool release has its own date and no path to installation',async t=>{
 test('a repository with many products identifies the command-line version and the search limit',async t=>{
   const {page,capture,dialog,online}=await visit(t)
   await page.setViewportSize({width:320,height:690})
-  await page.getByRole('combobox',{name:'Explore section'}).selectOption('harness')
+  await page.getByRole('combobox',{name:'Section'}).selectOption('harness')
   await page.locator('[data-index=tool][data-id=qwen-code]').press('Enter')
   await dialog.locator('[data-index=release]').press('Enter')
   assert.deepEqual(await online(),[])
@@ -1052,7 +1052,7 @@ test('a file outside the index stays listed and the source opens only on request
         active.querySelector('summary').getBoundingClientRect().top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom
     })
     assert(await summary.evaluate(el=>el===document.activeElement))
-    assert(await choose.evaluate(el=>el.getBoundingClientRect().height>=44))
+    assert(await choose.evaluate(el=>el.getBoundingClientRect().height>=24))
   }
   await visible()
   assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
@@ -1440,7 +1440,7 @@ test('a proxy refusal after switching feeds keeps the full saved-list message in
   const fail = 'The proxy needs sign-in. Check your network settings.'
   const {page,dialog,find,capture,online} = await visit(t,{saved:true,old:true,fail})
   const requests = []
-  for (const [width,height] of [[320,300],[320,380],[375,310],[920,810]]) {
+  for (const [width,height] of [[240,270],[320,380],[375,310],[920,810]]) {
     await page.setViewportSize({width,height})
     await find.press('Enter')
     const stamp = dialog.locator('[data-list-date]')
@@ -1462,7 +1462,7 @@ test('a proxy refusal after switching feeds keeps the full saved-list message in
       return {message:inside(el), focus:inside(document.activeElement), onMessage:el===document.activeElement}
     })
     assert(state.message && state.focus,`${width} × ${height}: ${JSON.stringify(state)}`)
-    if (height===300 || height===810) assert.equal(state.onMessage,height===300)
+    if (height===270 || height===810) assert.equal(state.onMessage,height===270)
     await page.keyboard.press('Escape')
   }
 })

@@ -15,7 +15,7 @@ test('missing usage cannot erase a one-byte deficit or turn the reserve into spa
     const data = {...card,free:add+reserve+delta}
     const b = memoryBudget(data)
     assert.equal(capacity(data),undefined)
-    assert.equal(b.detail,delta<0?'1 byte over budget':delta>0?'1 byte spare':'0.0\u00a0GiB spare')
+    assert.equal(b.detail,delta<0?'1 byte short':delta>0?'1 byte spare':'0.0\u00a0GiB spare')
     assert.equal(b.deficit,Math.max(0,-delta))
     assert.equal(b.reserveShortfall,0)
     assert.equal(capacity({...data,used:GiB}).detail,b.detail)
@@ -58,7 +58,7 @@ test('a missing usage counter leaves the drawing blank but the split still has a
       return reply
     }
   })
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const slider = page.locator('#layers')
   const video = page.locator('#video')
   const need = video.locator('.breakdown dd').nth(1)
@@ -66,12 +66,12 @@ test('a missing usage counter leaves the drawing blank but the split still has a
     await page.setViewportSize({width,height:820})
     await slider.press('End')
     assert(await page.locator('#apply').isDisabled())
-    assert.equal(await video.locator('.chamber').getAttribute('visibility'),'hidden')
+    assert.equal(await video.locator('.assembly').getAttribute('data-level'),'unknown')
     assert(await video.locator('.allocation i').evaluateAll(bars=>bars.every(bar=>bar.style.width==='0%')))
-    assert.match(await video.innerText(),/12\.0\sGiB total[\s\S]*6\.0\sGiB free[\s\S]*0\.4\sGiB over budget/)
-    assert.match(await page.locator('#split-deficit').textContent(),/^Graphics memory 0\.4\sGiB over budget\.$/)
+    assert.match(await video.innerText(),/12\.0\sGiB total[\s\S]*6\.0\sGiB free[\s\S]*0\.4\sGiB short/)
+    assert.match(await page.locator('#split-deficit').textContent(),/^GPU memory 0\.4\sGiB short\.$/)
     assert.deepEqual(await video.locator('.breakdown dd:visible').allTextContents(),
-      ['Unknown','5.7\u00a0GiB','0.8\u00a0GiB target'])
+      ['Unknown','5.7\u00a0GiB','0.8\u00a0GiB'])
     assert.equal(await need.getAttribute('title'),'6,089,639,936 bytes')
     assert(await video.evaluate(el=>{
       const {left,right} = el.getBoundingClientRect()
@@ -101,7 +101,7 @@ test('a missing usage counter leaves the drawing blank but the split still has a
       m.gpus[0].used = used
     },used)
     await page.clock.fastForward(2001)
-    assert.equal(await video.locator('.chamber').getAttribute('visibility'),used==null?'hidden':'visible')
+    assert.equal(await video.locator('.assembly').getAttribute('data-level'),used==null?'unknown':(used/(12*GiB)).toFixed(4))
     assert.equal(await video.locator('.amount').textContent(),used==null?'Usage unknown':(used/GiB).toFixed(1)+' / 12.0\u00a0GiB')
   }
   const {gpuNeeded,reserveGpu} = data.projection.points.at(-1)
@@ -110,8 +110,8 @@ test('a missing usage counter leaves the drawing blank but the split still has a
     await page.locator('[data-mode=preview]').press('Enter')
     assert.equal(await slider.inputValue(),delta<0?'0':await slider.getAttribute('max'))
     await slider.press('End')
-    assert.equal(await video.locator('.available').innerText(),delta<0?'1 byte over budget':'1 byte spare')
-    assert.equal(await page.locator('#split-deficit').textContent(),delta<0?'Graphics memory 1 byte over budget.':'')
+    assert.equal(await video.locator('.available').innerText(),delta<0?'1 byte short':'1 byte spare')
+    assert.equal(await page.locator('#split-deficit').textContent(),delta<0?'GPU memory 1 byte short.':'')
     assert.equal(await page.locator('#apply').isDisabled(),delta<0)
     await capture(delta<0?'partial-byte-short':'partial-byte-spare')
     await page.locator('[data-mode=live]').press('Enter')

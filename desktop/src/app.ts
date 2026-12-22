@@ -1,3 +1,4 @@
+import { mark } from './steps.js'
 import { Board, boardView } from './board.js'
 import { attempts, coding, method } from './coding.js'
 import { ticket } from './ticket.js'
@@ -21,15 +22,21 @@ import { Live } from './live.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
 import { localReview, smallerChoice } from './choice.js'
 import { protectActivation } from './activation.js'
-import { firstAction, inView } from './visibility.js'
+import { firstAction, inView, settled } from './visibility.js'
 import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
 import { compareApps, openApps, repeatApps, repeatNote, repeatQuote, withdrawAppCheck } from './conditions.js'
-import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, evidence, graphicsFailure, header, installedLabel, interrupted, jobStep, notice, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
+import { remember } from './pulse.js'
+import { openSearch } from './search.js'
+import { Shell } from './shell.js'
+import { tooltips } from './tip.js'
+import type { ChatLevel, Choices, Home, Level, Machine, Priority, Run } from './types.js'
+import { chat, disconnected, evidence, graphicsFailure, installedLabel, interrupted, jobStep, notice, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
+const shell = new Shell(top)
+const search = document.querySelector<HTMLDialogElement>('#search')!
 const announce = document.querySelector<HTMLElement>('#announce')!
 const tuning = document.querySelector<HTMLElement>('#tuning')!
 let tuner: Tuner | undefined
@@ -75,18 +82,21 @@ function chatDepth(): ChatLevel {
   return saved && isChat(saved) ? saved : 'quick'
 }
 
+// Leaving any of these would drop a running job, a private chat or a fixed simulation.
+const held = new Set<string>(['loading','test','chat','ended','unknown','edit'])
+const free = () => !!home && !held.has(view) && !inspector?.profile
+const canLeave = () => free() && !root.hasAttribute('aria-busy')
+
 function tools() {
   document.documentElement.dataset.theme = light ? 'light' : 'dark'
-  top.innerHTML = header(light, !home || view === 'loading' || view === 'test' || view === 'chat' || view === 'ended' || view === 'unknown' || view === 'edit' || !!inspector?.profile,
-    view === 'home' && !!home?.coding, view)
-  if (view === 'home') syncReviewActions()
+  // Explore makes its own request, so it can supersede a check that is still running.
+  shell.update({view, light, busy:!canLeave(), explore:free(), coding:!!home?.coding, home})
 }
 
-function syncReviewActions() {
-  const waiting = root.hasAttribute('aria-busy')
-  for (const el of top.querySelectorAll<HTMLButtonElement>('[data-action="history"],[data-action="coding"],[data-action="board"]')) {
-    el.disabled = waiting
-  }
+function observed(machine: Machine) {
+  remember(machine)
+  shell.sample(machine)
+  return machine
 }
 
 function show(page: typeof view, content: string, focus = true, preserveScroll = false) {
@@ -152,6 +162,7 @@ function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
   selectedFile = h.choices.selected ? {...fileKey(h.setup.model),repeat} : undefined
   show('home', recommendation(h,repeat && repeatNote(h,repeat)),focus,preserveScroll)
   watchLoadWarning(h)
+  observed(h.machine)
   panel = instrumentPanel(h.machine)
   panel.readings(h.machine, h.setup)
 }
@@ -254,8 +265,7 @@ function rememberSetup(pickerScroll: number) {
 
 function pauseOffer() {
   root.setAttribute('aria-busy', 'true')
-  // Explore makes its own request. Preferences can supersede this one.
-  if (view === 'home') syncReviewActions()
+  tools()
   const buttons = [...root.querySelectorAll<HTMLButtonElement>('button:enabled:not([data-action="priority"])')]
   for (const button of buttons) button.disabled = true
   return buttons
@@ -316,8 +326,9 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
     showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus,repeat)
     if (turn === 1) {
       await document.fonts.ready
-      requestAnimationFrame(() => requestAnimationFrame(() => {
+      requestAnimationFrame(async () => {
         document.documentElement.dataset.ready = ''
+        await settled()
         const test = turn === epoch && home === h && !sheet.open && firstAction(root,h)
         void api.rendered(!!test,false,h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : undefined).then(mode => {
           if (!mode || turn !== epoch) return
@@ -335,7 +346,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
           if (test && home === h && test === firstAction(root,h) && h.setup.installed && !h.setup.runtimeBytes) test.click()
           else void api.rendered(false, true, h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : 'click')
         })
-      }))
+      })
     }
     if (focus && restoreFocus) {
       restoreOfferFocus(focus,restoreFocus)
@@ -603,9 +614,11 @@ function withdrawOffer(h: Home, message: string) {
 // At high zoom the whole warning can be above an offer still on screen.
 // Observe both edges so scrolling back to the full explanation retires the
 // short visual cue. The action's accessible description always uses the full text.
+// Anything behind the title bar is out of sight too.
+const barEdge = () => top.querySelector('#bar')!.getBoundingClientRect().bottom
 const loadVisibility = new IntersectionObserver(entries=>{
   for (const entry of entries) entry.target.classList.toggle('clipped',entry.intersectionRatio < 1)
-},{threshold:1})
+},{threshold:1,rootMargin:`-${barEdge()}px 0px 0px`})
 
 function watchLoadWarning(h: Home, machine = h.machine) {
   loadVisibility.disconnect()
@@ -623,7 +636,7 @@ function watchLoadWarning(h: Home, machine = h.machine) {
   // heading has scrolled away and the full note would run off the bottom.
   // Hold that choice across resizes and changes in wording.
   if (!note.dataset.side) {
-    const pastTitle = root.querySelector('#offer-file')!.getBoundingClientRect().bottom <= 0
+    const pastTitle = root.querySelector('#offer-file')!.getBoundingClientRect().bottom <= barEdge()
     note.dataset.side = pastTitle && note.getBoundingClientRect().bottom > innerHeight ? 'above' : 'below'
   }
   const reserve = machine.ramAvailable >= h.setup.loadingRam
@@ -645,7 +658,7 @@ function updateLoadWarning(note: HTMLElement, warning: string, h: Home, machine:
   const decision = note.parentElement!
   const controls = decision.querySelector<HTMLElement>('.test')!
   const above = note.dataset.side === 'above'
-  decision.style.marginBlock = ''
+  decision.style.marginBlock = decision.style.paddingBlockEnd = ''
   if (above || !target) controls.style.paddingBlockStart = ''
   note.hidden = !warning
   note.textContent = warning
@@ -654,24 +667,23 @@ function updateLoadWarning(note: HTMLElement, warning: string, h: Home, machine:
   const shift = () => target.getBoundingClientRect().top - before
   const delta = shift()
   if (!delta) return
-  // At the top, use the column's own spare space so the header stays put.
   // A reader who has scrolled away still owns the current viewport.
   if (active && (window.scrollY || !decision.contains(active))) window.scrollBy(0,delta)
 
-  // A short page can have no scroll range. A centered grid item moves by
-  // half its margin until the spare space runs out. Keep the frame intact.
   const left = shift()
-  if (Math.abs(left) < 1 || !decision.contains(target)) return
-  const frame = decision.parentElement!
-  const start = frame.getBoundingClientRect().top + parseFloat(getComputedStyle(frame).paddingTop)
-  const spare = Math.max(0,decision.getBoundingClientRect().top - start)
-  if (!active && !spare) return
-  const offset = Math.min(Math.abs(left),spare)
-  if (left > 0) decision.style.marginBlockEnd = 2*offset+'px'
+  if (Math.abs(left) < 1 || !active || !decision.contains(target)) return
+  // At the end of the page there is nothing left to scroll. Hold the room
+  // the warning had, so a shorter page can’t pull the action down.
+  if (left > 0) {
+    const offer = decision.parentElement!
+    const spare = offer.parentElement!.getBoundingClientRect().bottom - offer.getBoundingClientRect().bottom
+    decision.style.paddingBlockEnd = Math.max(0,spare)+left+'px'
+    window.scrollBy(0,left)
+  }
   // After a resize the title may be back in view. Keep the vacated space
   // where the warning was instead of pushing the title down with the action.
-  else if (above && !spare && controls.contains(target)) controls.style.paddingBlockStart = -left+'px'
-  else decision.style.marginBlockStart = offset-left+'px'
+  else if (above && controls.contains(target)) controls.style.paddingBlockStart = -left+'px'
+  else decision.style.marginBlockStart = -left+'px'
 }
 
 async function sampleHome(snapshot: Home) {
@@ -700,8 +712,8 @@ async function sampleHome(snapshot: Home) {
     // Reveal its reason as far as the focused action will allow.
     const retry = root.querySelector('.decision .primary:focus')
     if (readingAction && retry) {
-      const top = reason.getBoundingClientRect().top
-      if (top < 0) window.scrollBy(0,Math.min(0,Math.max(top-8,retry.getBoundingClientRect().bottom+8-innerHeight)))
+      const above = reason.getBoundingClientRect().top-barEdge()
+      if (above < 0) window.scrollBy(0,Math.min(0,Math.max(above-8,retry.getBoundingClientRect().bottom+8-innerHeight)))
     }
   } else if (!paused && snapshot.setup.loadingRam) {
     // File caching can cross the reserve while the working buffers still fit.
@@ -712,6 +724,7 @@ async function sampleHome(snapshot: Home) {
       announce.textContent = warning || 'The estimated loading memory fits again, including the reserve.'
     }
   }
+  observed(machine)
   if (!paused || changed) panel.readings(machine,snapshot.setup)
   panel.pause(!!paused)
 }
@@ -721,7 +734,7 @@ async function sampleCurrentView() {
   if (inspector?.live && !inspector.profile && !document.hidden && !sheet.open) {
     const current = inspector
     try {
-      const machine = await api.sample()
+      const machine = observed(await api.sample())
       if (current === inspector) current.sample(machine)
     } catch {
       if (current === inspector) current.stale()
@@ -730,7 +743,7 @@ async function sampleCurrentView() {
   if (board && !document.hidden && !sheet.open) {
     const current = board
     try {
-      const machine = await api.sample()
+      const machine = observed(await api.sample())
       if (current === board) current.sample(machine)
     } catch {
       if (current === board) current.stale()
@@ -740,7 +753,12 @@ async function sampleCurrentView() {
   if (running && !document.hidden && ['runtime','file','verify'].includes(displayed.stage)) {
     const current = running
     const machine = await api.sample().catch(() => null)
-    if (machine && current === running) current.sample(machine)
+    if (machine && current === running) current.sample(observed(machine))
+  }
+  // These pages load nothing, so the sidebar can stay live beside them.
+  if (!document.hidden && ['explore','coding','replay','result','message','xray'].includes(view)) {
+    const machine = await api.sample().catch(() => null)
+    if (machine) observed(machine)
   }
   if (home && homeVisible()) await sampleHome(home)
   // A matching worker reply can arrive before send returns. Whichever sees
@@ -772,7 +790,7 @@ function showProgress(h: Home, state: Status, job: Job) {
   const {stage,fraction} = state
   // The recorder already reads the sensors while a model loads. Draw its
   // reading here, then leave the page alone until the reply has been timed.
-  if (state.machine) running?.sample(state.machine)
+  if (state.machine) running?.sample(observed(state.machine))
   if (view === 'test' && displayed.stage === stage && displayed.fraction === fraction) return
   displayed = {stage,fraction}
   if (view !== 'test') {
@@ -783,7 +801,8 @@ function showProgress(h: Home, state: Status, job: Job) {
     }
     return
   }
-  if (stage === 'prompt') running?.note('Readings are being recorded. The graph waits so it can’t slow the reply.')
+  if (stage === 'prompt' || stage === 'generate' || stage === 'check') shell.paused()
+  if (stage === 'prompt' || stage === 'generate') running?.note('Readings are being recorded. The graph waits so it can’t slow the reply.')
   if (stage === 'check') running?.note('These readings are from before the reply. The full recording comes with the result.')
 
   // A pointer or Space key may still be down on Cancel when the next step arrives.
@@ -796,6 +815,7 @@ function showProgress(h: Home, state: Status, job: Job) {
   const reason = root.querySelector('.reason')!
   if (reason.textContent !== detail) reason.textContent = detail
   if (!cancellable) root.querySelector('[data-action="cancel"]')?.remove()
+  mark(root,stage)
 }
 
 async function start(job: Job) {
@@ -896,7 +916,7 @@ async function poll(turn: number, job: Job, observed?: Status) {
           home.reviewable ??= {}
           home.reviewable[record.id] = home.setup.model.id
         }
-        show('result', result(last,previousFailure,home.setup.localCopyBytes))
+        show('result', result(last,previousFailure,home.setup.localCopyBytes,home.history))
         // Focus can stay on main for the entire test. An earlier failure can change the displayed verdict.
         const label = last.checkLevel ? testName(last.checkLevel) : 'Writing test'
         announce.textContent = `${label} complete. ${root.querySelector('h1')!.textContent}. ${root.querySelector('.reason')!.textContent}`
@@ -1046,7 +1066,7 @@ function offerSelection(log: HTMLElement, line: Element) {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'link select-reply'
-  button.textContent = 'Select latest reply'
+  button.textContent = 'Select the reply'
   button.addEventListener('click', () => window.getSelection()?.selectAllChildren(line))
   log.after(button)
 }
@@ -1134,12 +1154,22 @@ function checkDraft(field: HTMLTextAreaElement) {
   return send.disabled ? '' : message
 }
 
+// Tell the worker someone is writing, at most every 20 seconds.
+let typedAt = -Infinity
+function typing() {
+  const now = performance.now()
+  if (!sessionId || now-typedAt < 20_000) return
+  typedAt = now
+  void api.typing(sessionId).catch(() => {})
+}
+
 for (const type of ['input','compositionstart','compositionend']) {
   root.addEventListener(type,event=>{
     const field = event.target
     if (view !== 'chat' || !(field instanceof HTMLTextAreaElement)) return
     if (type !== 'input') field.toggleAttribute('data-composing',type === 'compositionstart')
     checkDraft(field)
+    typing()
   })
 }
 
@@ -1338,18 +1368,23 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
         return
       }
       importedSample(home,updated)
+      // The offer still points at its own tests. The sidebar needs the new ones too.
+      const kept = home.history.filter(run => !updated.history.some(other => other.id===run.id))
+      home.history = [...updated.history,...kept].sort((a,b) => b.at-a.at)
+      home.reviewable = {...home.reviewable,...updated.reviewable}
     } else {
       home.history = updated.history
       home.reviewable = updated.reviewable
       explorer?.historyChanged(home.history,trigger ?? button)
     }
+    tools()
   } catch (e) {
     notify(String(e))
   } finally {
     button.disabled = false
     if (paused && turn === epoch) {
       root.removeAttribute('aria-busy')
-      syncReviewActions()
+      tools()
       for (const el of paused) el.disabled = false
       if (!sheet.open && document.activeElement===document.body) restoreOfferFocus('[data-action="setup"]','')
     }
@@ -1372,6 +1407,7 @@ async function openBoard() {
     if (turn !== epoch) return
     const machine = await api.sample()
     if (turn !== epoch) return
+    observed(machine)
     show('board',boardView(machine))
     board = new Board(root,machine,data,index)
   } catch (e) {
@@ -1409,6 +1445,11 @@ document.addEventListener('click', async event => {
   const button = (event.target as Element).closest<HTMLElement>('[data-action]')
   if (!button) return
   const { action, value, id } = button.dataset
+  if (search.contains(button)) search.close()
+  if (top.contains(button) || search.contains(button)) {
+    if (action !== 'theme' && !(action === 'explore' ? free() : canLeave())) return
+    if (sheet.open && action !== 'theme') sheet.close()
+  }
   // History can be reopened over a replay. Its new page must not take
   // ownership of the original recording’s details or return position.
   if (!sheet.contains(button)) {
@@ -1426,12 +1467,14 @@ document.addEventListener('click', async event => {
     case 'files':
     case 'new-listings':
     case 'explore':
+    case 'burnt-pile':
     case 'harnesses': {
-      const tools = action === 'harnesses'
+      const tools = action === 'harnesses', study = action === 'burnt-pile'
       const files = action === 'files' || action === 'publisher'
       const review = action === 'publisher' ? selectedFile?.publisher : undefined
       if (!home || (root.hasAttribute('aria-busy') && action !== 'explore')) return
-      if (files ? view !== 'message' || !root.contains(button) : view !== 'home' && !(tools && view === 'result')) return
+      if (files ? view !== 'message' || !root.contains(button) : action === 'explore' || study ? !free() : view !== 'home' && !(tools && view === 'result')) return
+      if (action === 'explore' && view === 'explore') break
       if (files && choices.selected?.startsWith('hub-')) {
         selectedFile = undefined
         choices.selected = choices.layers = null
@@ -1444,15 +1487,25 @@ document.addEventListener('click', async event => {
         rememberLevel(spec.level)
         void refresh(undefined,expected)
       },()=>void openCoding(),{
-        section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files,review,
+        section:tools ? 'harness' : study ? 'benchmark' : 'models',study,chat:chatDepth(),allFiles:files,review,
         disk:button.hasAttribute('data-on-disk'),newListings:action==='new-listings'
       })
       break
     }
     case 'board':
-      if (!home || root.hasAttribute('aria-busy') || (view !== 'home' && view !== 'replay')) break
+      if (view === 'board' || !canLeave()) break
       await openBoard()
       break
+    case 'search':
+      if (home && canLeave() && !search.open) openSearch(search,home,light)
+      break
+    case 'pick-file': {
+      const file = home?.projection.files.find(f => f.id === id)
+      if (!file) break
+      Object.assign(choices,{selected:file.id,layers:null,repairEngine:false})
+      await refresh(undefined,file)
+      break
+    }
     case 'board-pick': {
       const model = id && board?.entry(id)
       if (!model) break
@@ -1461,7 +1514,7 @@ document.addEventListener('click', async event => {
       break
     }
     case 'coding': {
-      if (!home?.coding || (view !== 'home' && view !== 'edit')) break
+      if (!home?.coding || view === 'coding' || (view !== 'edit' && !canLeave())) break
       await openCoding()
       break
     }
@@ -1495,10 +1548,10 @@ document.addEventListener('click', async event => {
       break
     }
     case 'result':
-      if (last) show('result',result(last,previousFailure,home?.setup.localCopyBytes))
+      if (last) show('result',result(last,previousFailure,home?.setup.localCopyBytes,home?.history))
       break
     case 'machine':
-      if (home && view === 'home' && !root.hasAttribute('aria-busy')) await openInspector(home)
+      if (home && view !== 'machine' && canLeave()) await openInspector(home)
       break
     case 'reset':
       choices.repairEngine = false
@@ -1509,7 +1562,6 @@ document.addEventListener('click', async event => {
       light = !light
       savePreference('theme', light ? 'light' : 'dark')
       tools()
-      top.querySelector<HTMLButtonElement>('[data-action="theme"]')?.focus()
       break
     case 'close': sheet.close(); break
     case 'history':
@@ -1607,7 +1659,10 @@ document.addEventListener('click', async event => {
       savePreference('reserve', String(choices.reserve))
       await refresh('[data-action="reserve"]')
       break
-    case 'home': case 'refresh': await refresh(); break
+    case 'home': case 'refresh':
+      if (action === 'home' && view === 'home' && top.contains(button)) break
+      await refresh()
+      break
     case 'test': case 'chat': case 'xray': await start(action); break
     case 'end-session':
       if (view !== 'unknown') break
@@ -1634,7 +1689,15 @@ document.addEventListener('click', async event => {
   }
 })
 
+document.addEventListener('keydown', event => {
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'k') return
+  event.preventDefault()
+  if (search.open) search.close()
+  else top.querySelector<HTMLButtonElement>('.find')!.click()
+})
+
 protectActivation()
+tooltips()
 tools()
 void boot()
 void monitor()

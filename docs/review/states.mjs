@@ -63,7 +63,7 @@ export const screens = [
       empty: { shot: 'model-folder-empty-fixture', note: 'The chosen folder has no complete matching file set.' },
       partial: { shot: 'partial-download', note: 'Partial data reduces disk needs. The server may still send the full file.' },
       offline: { shot: 'included-cpu-proof', note: 'The sheet identifies the included CPU engine.' },
-      stale: { shared: 'history-file-changed-fixture', note: 'The inspector refuses a catalog entry whose file identity changed.' },
+      stale: { shared: 'history-file-changed-fixture', note: 'Machine refuses a catalog entry whose file identity changed.' },
       error: { shared: 'wrong-copy', note: 'Verification identifies a rejected local file.' },
       cancelled: { shared: 'home', note: 'Closing details returns to the offer without authorizing a transfer.' },
       finished: { shot: 'choice-compared-small', note: 'The two candidate files keep their own readings at narrow width.' },
@@ -274,7 +274,7 @@ export const screens = [
     },
   },
   {
-    name: 'Inspect memory · With model',
+    name: 'Machine · With model',
     job: 'Preview a layer split and check whether the selected file fits.',
     source: 'A fixed memory reading, model metadata and projections for the available layer counts.',
     freshness: 'Opening Inspect takes a fresh baseline. The numbers stay fixed during a drag and refresh when the file changes.',
@@ -291,13 +291,13 @@ export const screens = [
     },
   },
   {
-    name: 'Inspect memory · Live',
+    name: 'Machine · Live',
     job: 'Read current memory and supported graphics sensors.',
     source: 'Local system memory and driver readings for the adapter named in the offer.',
     freshness: 'Gauge checks about every two seconds while Live is visible. A failed poll marks the last sample as paused.',
     states: {
       first: { shot: 'live-healthy-fixture', note: 'The monitor shows the selected graphics adapter and system memory.' },
-      loading: { shared: 'inspect-loading-fixture', note: 'The inspector checks the selected file before Live can open.' },
+      loading: { shared: 'inspect-loading-fixture', note: 'Machine checks the selected file before Live can open.' },
       empty: { shared: 'missing-live', note: 'A simulated profile shows how the monitor handles unavailable sensors.' },
       partial: { shot: 'live-adapter-changed-fixture', note: 'An adapter mismatch clears graphics readings while RAM keeps updating.' },
       offline: { shared: 'live-healthy-fixture', note: 'Live reads the device locally.' },
@@ -344,7 +344,7 @@ export const screens = [
   {
     name: 'Developer controls',
     job: 'Tune motion and inspect simulated computers without running a model.',
-    source: 'The hidden inspector controls and built-in simulation profiles.',
+    source: 'The hidden Machine controls and built-in simulation profiles.',
     freshness: 'Motion settings apply immediately. Simulation holds a fixed sample and never updates test history.',
     states: {
       first: { shot: 'tuning-1220', note: 'The control strip identifies the selected computer and motion settings.' },
@@ -372,7 +372,7 @@ export const screens = [
       stale: { shot: 'results-stale', note: 'The chosen card stopped answering. The saved results stay.' },
       error: { shot: 'results-error', note: 'Without a hardware reading, Gauge will not guess which tests belong here.' },
       cancelled: { na: 'Results reads saved tests and starts no job.' },
-      finished: { shot: 'results-1280', note: 'A ranked table, one comparison and two recordings on a shared time scale.' },
+      finished: { shot: 'results-1280', note: 'A speed and memory chart next to the ranking.' },
     },
   },
   {
@@ -444,10 +444,10 @@ export const screens = [
     },
   },
   {
-    name: 'Explore · All files',
+    name: 'Models · All files',
     job: 'Find another file and check how it would fit.',
     source: 'The local catalog, the selected task, a hardware snapshot and saved measurements.',
-    freshness: 'Opening Explore checks fit. Search runs locally. Changing task or context requests another calculation.',
+    freshness: 'Opening Models checks fit. Search runs locally. Changing task or context requests another calculation.',
     states: {
       first: { shot: 'explore-first-fixture', note: 'The initial index distinguishes available files from measured ones.' },
       loading: { shot: 'explore-loading-fixture', note: 'Gauge is checking which files fit.' },
@@ -461,13 +461,13 @@ export const screens = [
     },
   },
   {
-    name: 'Explore · For you',
+    name: 'Models · For you',
     job: 'Find fitting files with evidence for the chosen task.',
     source: 'Local answers matched to the file, requested job and current memory budget.',
-    freshness: 'The view uses the current Explore reading and preserves the dates and scope of earlier answers.',
+    freshness: 'The view uses the current Models reading and preserves the dates and scope of earlier answers.',
     states: {
-      first: { shot: 'explore-personal-empty-fixture', note: 'Without local answers, Explore offers all files.' },
-      loading: { shared: 'explore-loading-fixture', note: 'Explore reads the local index before this view can open.' },
+      first: { shot: 'explore-personal-empty-fixture', note: 'Without local answers, Models offers all files.' },
+      loading: { shared: 'explore-loading-fixture', note: 'Models reads the local index before this view can open.' },
       empty: { shot: 'explore-personal-failed-fixture', note: 'The available tests do not clear the required checks.' },
       partial: { shot: 'explore-focused-mixed', note: 'One chat question is distinguished from a full task test.' },
       offline: { shared: 'explore-focused-mixed', note: 'For you can use recorded checks without updating the index.' },
@@ -478,13 +478,13 @@ export const screens = [
     },
   },
   {
-    name: 'Explore · Top',
+    name: 'Models · Top',
     job: 'Compare like tests for the chosen job.',
     source: 'Eligible local task grades, matching writing samples and measured coding pairs.',
     freshness: 'Each result keeps its test date. A different driver, setup or app mix can rule out a comparison.',
     states: {
       first: { shot: 'explore-top-empty-fixture', note: 'No qualifying pass is available for a speed comparison.' },
-      loading: { shared: 'explore-loading-fixture', note: 'Explore reads the local index before this view can open.' },
+      loading: { shared: 'explore-loading-fixture', note: 'Models reads the local index before this view can open.' },
       empty: { shot: 'explore-repairs-empty-fixture', note: 'No exact file inherits the repair results. The study remains accessible.' },
       partial: { shot: 'explore-vulkan-no-driver', note: 'The ranking discloses the missing driver version.' },
       offline: { shared: 'explore-repairs-fixture', note: 'The coding comparison uses saved local repair attempts.' },
@@ -495,13 +495,13 @@ export const screens = [
     },
   },
   {
-    name: 'Explore · Hot',
+    name: 'Models · Hot',
     job: 'See which upstream projects gained likes or stars over seven days.',
     source: 'The project’s readings of Hugging Face likes and GitHub stars. Trending on the Hub has a separate source.',
     freshness: 'Only observations exactly seven UTC days apart qualify. A week ending before yesterday is historical.',
     states: {
       first: { shot: 'explore-missing-snapshots-fixture', note: 'No activity history is available yet.' },
-      loading: { shared: 'explore-loading-fixture', note: 'Explore reads the local index before this view can open.' },
+      loading: { shared: 'explore-loading-fixture', note: 'Models reads the local index before this view can open.' },
       empty: { shot: 'explore-hot-empty-fixture', note: 'Two observations exist, but no increase is recorded.' },
       partial: { shot: 'explore-one-snapshot-fixture', note: 'One date is known. The earlier reading is missing.' },
       offline: { shared: 'explore-stale-offline-fixture', note: 'A failed update leaves the last local copy available.' },
@@ -512,13 +512,13 @@ export const screens = [
     },
   },
   {
-    name: 'Explore · New',
+    name: 'Models · New',
     job: 'Look for recent model releases with a documented date.',
     source: 'Original release dates in the reviewed model notes.',
     freshness: 'The last 90 UTC dates include today. The window stops at the review time when that is earlier. Each model appears once.',
     states: {
       first: { shot: 'explore-new-fixture', note: 'The release window and a dated model appear together.' },
-      loading: { shared: 'explore-loading-fixture', note: 'Explore reads the local index before this view can open.' },
+      loading: { shared: 'explore-loading-fixture', note: 'Models reads the local index before this view can open.' },
       empty: { shot: 'explore-new-empty-fixture', note: 'No model has a confirmed release in the window.' },
       partial: { shot: 'partial-new-fixture', note: 'An older set of notes covers only part of the window.' },
       offline: { shared: 'explore-stale-offline-fixture', note: 'A failed update leaves the last local copy available.' },
@@ -529,13 +529,13 @@ export const screens = [
     },
   },
   {
-    name: 'Explore · File details',
+    name: 'Models · File details',
     job: 'Review the exact file, limits, evidence and cost before choosing it.',
     source: 'The selected catalog record, publisher notes, memory estimate and matching local tests.',
     freshness: 'The sheet uses the current index snapshot. Choosing a file asks Home for a new offer.',
     states: {
       first: { shot: 'explore-copy-cost-fixture', note: 'The estimate includes the cost of copying a file between drives.' },
-      loading: { shared: 'explore-loading-fixture', note: 'Explore reads the local index before this view can open.' },
+      loading: { shared: 'explore-loading-fixture', note: 'Models reads the local index before this view can open.' },
       empty: { shared: 'explore-search-empty-fixture', note: 'No matching row means there is no file sheet to open.' },
       partial: { shot: 'explore-skipped-file', note: 'The sheet distinguishes a skipped question from a failed answer.' },
       offline: { shot: 'explore-offline-file-fixture', note: 'File details still open after the online check fails.' },
@@ -566,7 +566,7 @@ export const screens = [
     name: 'About this index',
     job: 'Check the age of the local data and decide whether to refresh it.',
     source: 'Local catalog dates and the result of an optional check for reviewed GitHub data.',
-    freshness: 'The last check, source dates and latest activity date are separate. Gauge checks GitHub on request or, if you opt in, up to once a day when you open Explore.',
+    freshness: 'The last check, source dates and latest activity date are separate. Gauge checks GitHub on request or, if you opt in, up to once a day when you open Models.',
     states: {
       first: { shot: 'explore-index-bundled-fixture', note: 'The bundled copy has no previous update check.' },
       loading: { shot: 'explore-updating-fixture', note: 'The update is in progress and can be cancelled.' },
@@ -586,7 +586,7 @@ export const screens = [
     freshness: 'The review date belongs to the directory. Local repair counts retain the study date.',
     states: {
       first: { shot: 'explore-harness-list-fixture', note: 'The directory identifies listed clients and bundles.' },
-      loading: { shared: 'explore-loading-fixture', note: 'Explore reads the local index before this view can open.' },
+      loading: { shared: 'explore-loading-fixture', note: 'Models reads the local index before this view can open.' },
       empty: { shared: 'explore-search-empty-fixture', note: 'All directory searches offer Clear search when nothing matches.' },
       partial: { shot: 'explore-harness-detail-fixture', note: 'A listed client has setup notes without a local result.' },
       offline: { shared: 'explore-bundle-detail-fixture', note: 'Bundled notes explain the roles of the client, runtime and models.' },
@@ -600,10 +600,10 @@ export const screens = [
     name: 'Runtimes',
     job: 'Distinguish the engine used for local tests from other listed runtimes.',
     source: 'Reviewed runtime notes, the local engine check and saved test evidence.',
-    freshness: 'Explore reads status from the current setup and test history. Directory notes carry a review date.',
+    freshness: 'Models reads status from the current setup and test history. Directory notes carry a review date.',
     states: {
       first: { shot: 'explore-runtime-list-fixture', note: 'The list separates measured and listed engines.' },
-      loading: { shared: 'explore-loading-fixture', note: 'Explore reads the local index before this view can open.' },
+      loading: { shared: 'explore-loading-fixture', note: 'Models reads the local index before this view can open.' },
       empty: { shared: 'explore-search-empty-fixture', note: 'All directory searches offer Clear search when nothing matches.' },
       partial: { shared: 'explore-runtime-list-fixture', note: 'An entry can have a description without a local test.' },
       offline: { shared: 'explore-runtime-detail-fixture', note: 'Local setup notes remain available without opening a source.' },
@@ -620,7 +620,7 @@ export const screens = [
     freshness: 'Directory entries carry their review date. Published scores cannot grade a local file.',
     states: {
       first: { shot: 'benchmark-list', note: 'The benchmark directory includes The Burnt Pile.' },
-      loading: { shared: 'explore-loading-fixture', note: 'Explore reads the local index before this view can open.' },
+      loading: { shared: 'explore-loading-fixture', note: 'Models reads the local index before this view can open.' },
       empty: { shared: 'explore-search-empty-fixture', note: 'All directory searches offer Clear search when nothing matches.' },
       partial: { shared: 'explore-benchmark-detail-fixture', note: 'A published benchmark can be listed without a result for the selected file.' },
       offline: { shared: 'benchmark-small', note: 'The local directory is readable in a narrow window.' },
@@ -637,7 +637,7 @@ export const screens = [
     freshness: 'Each study keeps its original date and settings. These observations never enter local test history.',
     states: {
       first: { shot: 'burnt-pile', note: 'The study leads with measured speed and completed repairs.' },
-      loading: { shared: 'explore-loading-fixture', note: 'Explore reads the local index before this view can open.' },
+      loading: { shared: 'explore-loading-fixture', note: 'Models reads the local index before this view can open.' },
       empty: { na: 'The article ships with a fixed study. It does not query a list of personal results.' },
       partial: { shot: 'burnt-pile-detail', note: 'The later study has counts but lacks matching per-call speed data.' },
       offline: { shared: 'burnt-pile-320', note: 'The bundled article and example can be read offline.' },
@@ -654,7 +654,7 @@ export const screens = [
     freshness: 'Report dates and index dates are separate. A failed update keeps the last available reports.',
     states: {
       first: { shot: 'rigs-first-fixture', note: 'Project measurements remain distinct from an empty community list.' },
-      loading: { shared: 'explore-loading-fixture', note: 'Explore reads the local index before this view can open.' },
+      loading: { shared: 'explore-loading-fixture', note: 'Models reads the local index before this view can open.' },
       empty: { shot: 'rigs-empty-fixture', note: 'No reviewed reports are available. The first step is a local test.' },
       partial: { shot: 'rigs-other-hardware-fixture', note: 'Other computers remain visible when Gauge cannot establish a match.' },
       offline: { shared: 'rigs-first-fixture', note: 'Browsing the saved reports requires no submission or network check.' },
@@ -671,7 +671,7 @@ export const screens = [
     freshness: 'The original report stays fixed. Checking fit uses this computer’s settings.',
     states: {
       first: { shot: 'rigs-detail-fixture', note: 'The report identifies the match, settings and answer outcomes.' },
-      loading: { shared: 'explore-loading-fixture', note: 'Explore reads the local index before this view can open.' },
+      loading: { shared: 'explore-loading-fixture', note: 'Models reads the local index before this view can open.' },
       empty: { shared: 'rigs-empty-fixture', note: 'No reviewed report means no detail sheet.' },
       partial: { shared: 'rigs-detail-fixture', note: 'Skipped questions remain distinct from missed answers.' },
       offline: { shared: 'rigs-math', note: 'A saved arithmetic report retains its own question names.' },
